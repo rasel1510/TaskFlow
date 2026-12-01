@@ -8,6 +8,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaNeon } from '@prisma/adapter-neon';
 import { neonConfig } from '@neondatabase/serverless';
 import ws from 'ws';
+import { assertSafeDatabase } from '@/lib/dbGuard';
 
 // Ensure WebSocket constructor is set in Node.js environment
 neonConfig.webSocketConstructor = ws;
@@ -21,6 +22,8 @@ const CURRENT_ADAPTER_ID = 'neon-wss-v6';
 
 function createPrismaClient(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
+  // Development, previews and scripts must never use the production database
+  assertSafeDatabase(connectionString);
 
   let client: PrismaClient;
   // When connecting to Neon, use the WebSocket adapter (port 443) to avoid TCP port 5432 timeouts
