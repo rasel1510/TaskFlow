@@ -11,6 +11,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
+import { nextTaskNumber } from '@/lib/taskNumbers';
 import { requireSuite, fail, ok, audit } from '@/lib/suite/server';
 
 export const dynamic = 'force-dynamic';
@@ -163,10 +164,10 @@ export async function POST(req: NextRequest) {
 
   try {
     // Same numbering as the rest of FlowSync (TF-001 …), used to link GitHub branches and PRs
-    const count = await prisma.task.count();
+    const taskNumber = await nextTaskNumber();
     const created = await prisma.task.create({
       data: {
-        taskNumber: `TF-${String(count + 1).padStart(3, '0')}`,
+        taskNumber,
         title: d.title,
         description: d.description,
         projectId: d.projectId,

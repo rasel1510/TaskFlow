@@ -27,6 +27,7 @@ export interface SuiteContext {
   department: Department;
   isManager: boolean;
   isAdmin: boolean;
+  jobTitle: string;
   settings: SuiteSettings;
 }
 
@@ -73,7 +74,7 @@ export async function requireSuite(module?: SuiteModule, opts: { adminOnly?: boo
     }),
     prisma.teamMembership.findUnique({
       where: { teamId_userId: { teamId, userId: user.id } },
-      select: { role: true, department: true },
+      select: { role: true, department: true, jobTitle: true },
     }),
   ]);
   if (!team || team.kind !== 'company' || team.workspaceType !== 'software') {
@@ -103,17 +104,24 @@ export async function requireSuite(module?: SuiteModule, opts: { adminOnly?: boo
       department,
       isManager: isCompanyManager(role),
       isAdmin,
+      jobTitle: membership?.jobTitle || '',
       settings: { ...DEFAULT_SETTINGS, ...((team.suiteSettings as SuiteSettings | null) || {}) },
     },
   };
 }
 
 /** Records an important action (also drives live updates for suite screens). Never throws. */
+const AUDIT_KEEP_DAYS = 180;
+
 export async function audit(ctx: { teamId: string; userId?: string | null }, action: string, target = '', meta?: Record<string, unknown>) {
   try {
     await prisma.auditLog.create({
       data: { teamId: ctx.teamId, actorId: ctx.userId ?? null, action, target: target.slice(0, 200), meta: (meta ?? undefined) as object | undefined },
     });
+    // Keep the log bounded: now and then, drop this company's entries older than 180 days
+    if (Math.random() < 0.02) {
+      await prisma.auditLog.deleteMany({ where: { teamId: ctx.teamId, createdAt: { lt: new Date(Date.now() - AUDIT_KEEP_DAYS * 86_400_000) } } });
+    }
   } catch (err) {
     console.warn('[suite/audit] could not record', action, (err as Error)?.message);
   }

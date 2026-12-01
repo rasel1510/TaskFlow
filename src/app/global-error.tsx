@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reportClientError } from '@/lib/reportClientError';
 
 interface GlobalErrorProps {
   error: Error & { digest?: string };
@@ -11,6 +12,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
     // Log unexpected critical error
     console.error('[FlowSync Global Error]:', error);
+    reportClientError(error, 'global');
 
     // Auto-recover from chunk or module loading errors caused by cache updates
     const isChunkOrModuleError =

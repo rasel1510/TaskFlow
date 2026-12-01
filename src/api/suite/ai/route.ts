@@ -13,6 +13,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
+import { nextTaskNumbers } from '@/lib/taskNumbers';
 import { requireSuite, fail, ok, audit } from '@/lib/suite/server';
 import { overLimit, HOUR } from '@/lib/abuseGuard';
 import type { SuiteModule } from '@/lib/suite/departments';
@@ -91,10 +92,10 @@ export async function POST(req: NextRequest) {
         return fail(502, 'AI_FORMAT', 'The AI answer could not be read. Please try again.');
       }
       if (!stories.length) return fail(422, 'NOTHING', 'No stories could be found in this document.');
-      const count = await prisma.task.count();
+      const keys = await nextTaskNumbers(stories.length);
       await prisma.task.createMany({
         data: stories.map((s, i) => ({
-          taskNumber: `TF-${String(count + i + 1).padStart(3, '0')}`,
+          taskNumber: keys[i],
           title: s.title.trim().slice(0, 300),
           projectId: project.id,
           creatorId: ctx.userId,

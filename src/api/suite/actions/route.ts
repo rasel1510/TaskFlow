@@ -19,6 +19,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
+import { nextTaskNumbers } from '@/lib/taskNumbers';
 import { requireSuite, fail, ok, audit, type SuiteContext } from '@/lib/suite/server';
 import type { SuiteModule } from '@/lib/suite/departments';
 import { postToChat } from '@/lib/suite/integrations';
@@ -53,6 +54,24 @@ const ACTIONS = {
 
 type ActionName = keyof typeof ACTIONS;
 
+/** Who may sign off each area of a release (Admins and Project Managers may sign any). */
+const LEADS = ['Tech Lead', 'Engineering Manager', 'CTO'];
+function canSignOff(role: string, ctx: SuiteContext): boolean {
+  if (ctx.isManager) return true;
+  const t = ctx.jobTitle;
+  if (role === 'qa') return t === 'QA Engineer' || LEADS.includes(t);
+  if (role === 'security') return t === 'Security Engineer' || LEADS.includes(t);
+  if (role === 'product') return ctx.department === 'product' || ctx.department === 'leadership';
+  if (role === 'engineering') return LEADS.includes(t);
+  return false;
+}
+const SIGNOFF_HINT: Record<string, string> = {
+  qa: 'QA sign-off is for QA Engineers, tech leads or managers.',
+  security: 'Security sign-off is for Security Engineers, tech leads or managers.',
+  product: 'Product sign-off is for the product team or managers.',
+  engineering: 'Engineering sign-off is for tech leads or managers.',
+};
+
 async function notify(userIds: string[], type: string, title: string, body: string, taskId?: string) {
   const unique = Array.from(new Set(userIds.filter(Boolean)));
   if (!unique.length) return;
@@ -61,9 +80,10 @@ async function notify(userIds: string[], type: string, title: string, body: stri
     .catch(err => console.warn('[suite/actions] notify failed', (err as Error)?.message));
 }
 
-async function nextTaskNumber() {
-  const count = await prisma.task.count();
-  return (n: number) => `TF-${String(count + n).padStart(3, '0')}`;
+/** Reserves `count` unique task keys; num(1) is the first. */
+async function taskNumbers(count: number) {
+  const keys = await nextTaskNumbers(count);
+  return (n: number) => keys[n - 1];
 }
 
 const LAUNCH_ITEMS = [
@@ -187,6 +207,7 @@ async function run(action: ActionName, input: Record<string, unknown>, ctx: Suit
       const release = await prisma.release.findFirst({ where: { id: input.releaseId as string, teamId: T } });
       if (!release) return fail(404, 'NOT_FOUND', 'Release not found');
       const role = input.role as string;
+      if (!canSignOff(role, ctx)) return fail(403, 'FORBIDDEN', SIGNOFF_HINT[role] ?? 'You cannot sign off for this area.');
       const list = ((release.signoffs as { role: string; userId: string; at: string }[] | null) || []).filter(s => s.role !== role);
       list.push({ role, userId: ctx.userId, at: new Date().toISOString() });
       const updated = await prisma.release.update({ where: { id: release.id }, data: { signoffs: list } });
@@ -218,7 +239,7 @@ async function run(action: ActionName, input: Record<string, unknown>, ctx: Suit
           .filter(l => l.length > 2)
           .slice(0, 50);
         if (lines.length) {
-          const num = await nextTaskNumber();
+          const num = await taskNumbers(lines.length);
           await prisma.task.createMany({
             data: lines.map((title, i) => ({
               taskNumber: num(i + 1),
@@ -290,7 +311,7 @@ async function run(action: ActionName, input: Record<string, unknown>, ctx: Suit
       const project = await prisma.project.findFirst({ where: { id: input.projectId as string, teamId: T }, select: { id: true, ownerId: true } });
       if (!project) return fail(400, 'BAD_LINK', 'Choose one of this company’s projects.');
       const severity = ticket.priority === 'urgent' ? 'sev1' : ticket.priority === 'high' ? 'sev2' : 'sev3';
-      const num = await nextTaskNumber();
+      const num = await taskNumbers(1);
       const bug = await prisma.task.create({
         data: {
           taskNumber: num(1),
@@ -352,6 +373,7 @@ async function run(action: ActionName, input: Record<string, unknown>, ctx: Suit
     case 'testrun.signoff': {
       const run = await prisma.testRun.findFirst({ where: { id: input.testRunId as string, teamId: T } });
       if (!run) return fail(404, 'NOT_FOUND', 'Test run not found');
+      if (!canSignOff('qa', ctx)) return fail(403, 'FORBIDDEN', SIGNOFF_HINT.qa);
       const results = (run.results as Record<string, string> | null) || {};
       if (Object.values(results).some(r => r === 'fail' || r === 'blocked')) {
         return fail(400, 'NOT_READY', 'Failed or blocked tests must be fixed before sign-off.');
@@ -383,7 +405,7 @@ async function run(action: ActionName, input: Record<string, unknown>, ctx: Suit
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const action = body?.action as ActionName | undefined;
-  if (!action || !(action in ACTIONS)) return fail(400, 'UNKNOWN_ACTION', 'Unknown action');
+  if (!action || !Object.prototype.hasOwnProperty.call(ACTIONS, action)) return fail(400, 'UNKNOWN_ACTION', 'Unknown action');
   const def = ACTIONS[action];
   const access = await requireSuite(def.module as SuiteModule);
   if (!access.ok) return access.response;

@@ -230,7 +230,7 @@ function Brand() {
     }
   };
   const upload = (file: File) => {
-    if (!file.type.startsWith('image/') || file.size > 1_000_000) return toast.error('Choose an image under 1 MB');
+    if (!file.type.startsWith('image/') || file.size > 200_000) return toast.error('Choose an image under 200 KB (or paste a link)');
     const r = new FileReader();
     r.onload = () => setValues(s => ({ ...s, value: String(r.result), kind: s.kind === 'color' || s.kind === 'font' ? 'image' : s.kind }));
     r.readAsDataURL(file);
@@ -249,7 +249,7 @@ function Brand() {
           {brand.items.map(b => (
             <button key={b.id} type="button" onClick={() => open(b)} className="text-left border border-[#E5E7EB] rounded-xl overflow-hidden hover:border-neutral-300 cursor-pointer">
               <div className="h-24 bg-neutral-50 flex items-center justify-center overflow-hidden">
-                {b.kind === 'color' && /^#|^rgb/.test(b.value) ? (
+                {b.kind === 'color' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(b.value) ? (
                   <div className="w-full h-full" style={{ background: b.value }} />
                 ) : isImage(b.value) ? (
                   // eslint-disable-next-line @next/next/no-img-element

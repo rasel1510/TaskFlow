@@ -43,7 +43,12 @@ export interface EntityDef {
   readOnly?: boolean;
   /** adjusts the data of a new record before it is saved */
   prepare?: (data: Record<string, unknown>) => void;
+  /** extra rule for create (record = null) and edit; returns an error message or null */
+  guard?: (who: { isManager: boolean }, record: Record<string, unknown> | null, data: Record<string, unknown>) => string | null;
 }
+
+/** Repo names like owner/repo — no "." or ".." segments (they would change the GitHub API path). */
+const REPO = /^[A-Za-z0-9_-][\w.-]*\/[A-Za-z0-9_-][\w.-]*$/;
 
 const SLA_HOURS: Record<string, number> = { urgent: 4, high: 8, normal: 24, low: 72 };
 
@@ -62,12 +67,17 @@ export const ENTITIES: Record<string, EntityDef> = {
       productId: req(60), name: req(120),
       kind: oneOf(['web', 'mobile', 'api', 'admin', 'worker', 'other'] as const).optional(),
       techStack: z.array(str(40)).max(20).optional(),
-      repoFullName: z.string().trim().max(140).regex(/^$|^[\w.-]+\/[\w.-]+$/, 'Use owner/repo').nullable().optional(),
+      repoFullName: z.string().trim().max(140).refine(v => v === '' || (REPO.test(v) && !v.split('/').some(s => s === '.' || s === '..')), 'Use owner/repo').nullable().optional(),
       vercelProjectId: str(80).nullable().optional(),
       liveUrl: url, stagingUrl: url, docsUrl: url, ownerId: optId,
       status: oneOf(PRODUCT_STATUS).optional(),
     }),
     order: { name: 'asc' }, search: ['name'], filters: ['productId', 'kind'], refs: { productId: 'product' }, people: ['ownerId'], ownerFields: ['ownerId'],
+    // The company's GitHub token reads whatever repo is linked, so only managers choose repos
+    guard: (who, rec, d) =>
+      'repoFullName' in d && (d.repoFullName || null) !== ((rec?.repoFullName as string | null) || null) && !who.isManager
+        ? 'Only Admins and Project Managers can link a GitHub repo.'
+        : null,
   },
   sprints: {
     model: 'sprint', module: 'engineering', label: 'Sprint',
@@ -105,6 +115,8 @@ export const ENTITIES: Record<string, EntityDef> = {
       body: str(100_000).optional(), productId: optId, status: oneOf(['draft', 'in_review', 'approved'] as const).optional(),
     }),
     order: { updatedAt: 'desc' }, search: ['title'], filters: ['kind', 'productId', 'status'], refs: { productId: 'product' }, creatorField: 'authorId', ownerFields: ['authorId'],
+    // Approval happens only through the "Approve" action (someone other than the author)
+    guard: (_who, rec, d) => (d.status === 'approved' && rec?.status !== 'approved' ? 'Use “Approve document” — a teammate approves it.' : null),
   },
   testcases: {
     model: 'testCase', module: 'engineering', label: 'Test case',
@@ -209,7 +221,7 @@ export const ENTITIES: Record<string, EntityDef> = {
     create: z.object({
       title: req(200), channel: oneOf(['blog', 'social', 'email', 'video', 'newsletter', 'website', 'announcement'] as const).optional(),
       stage: oneOf(['idea', 'writing', 'design', 'review', 'scheduled', 'published'] as const).optional(),
-      publishAt: optDate, ownerId: optId, url: z.string().trim().max(500).optional(), notes: str(5000).optional(), campaignId: optId, releaseId: optId,
+      publishAt: optDate, ownerId: optId, url, notes: str(5000).optional(), campaignId: optId, releaseId: optId,
     }),
     order: { updatedAt: 'desc' }, search: ['title'], filters: ['stage', 'channel', 'campaignId', 'releaseId'], refs: { campaignId: 'campaign', releaseId: 'release' }, people: ['ownerId'], ownerFields: ['ownerId'],
   },
@@ -217,7 +229,7 @@ export const ENTITIES: Record<string, EntityDef> = {
     model: 'brandAsset', module: 'marketing', label: 'Brand asset',
     create: z.object({
       name: req(120), kind: oneOf(['logo', 'color', 'font', 'image', 'template', 'guideline', 'link'] as const).optional(),
-      value: z.string().trim().min(1).max(1_500_000), notes: str(1000).optional(),
+      value: z.string().trim().min(1).max(300_000), notes: str(1000).optional(),
     }),
     order: { createdAt: 'desc' }, search: ['name'], filters: ['kind'],
   },
@@ -284,3 +296,8 @@ export const ENTITIES: Record<string, EntityDef> = {
 };
 
 export type EntityName = keyof typeof ENTITIES;
+
+/** Safe lookup: only the record types defined above (never inherited object properties). */
+export function getEntity(name: string): EntityDef | undefined {
+  return Object.prototype.hasOwnProperty.call(ENTITIES, name) ? ENTITIES[name] : undefined;
+}

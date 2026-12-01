@@ -23,7 +23,8 @@ async function http(url: string, init: RequestInit = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    return await fetch(url, { ...init, signal: ctrl.signal, cache: 'no-store' });
+    // Redirects are never followed: a 3xx could point the server at an internal address
+    return await fetch(url, { ...init, signal: ctrl.signal, cache: 'no-store', redirect: 'manual' });
   } finally {
     clearTimeout(t);
   }
@@ -46,6 +47,11 @@ export function isChatWebhook(provider: Provider, raw: string): boolean {
   return false;
 }
 
+/** Slack / Teams treat <…> as links and mentions (<!channel>); escape them so titles stay plain text. */
+function escapeChat(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 /** Posts a short message to every chat channel the company connected. Never throws. */
 export async function postToChat(teamId: string, text: string): Promise<void> {
   try {
@@ -54,7 +60,7 @@ export async function postToChat(teamId: string, text: string): Promise<void> {
       rows.map(async row => {
         const url = decryptSecret(row.secretEnc);
         if (!isChatWebhook(row.provider as Provider, url)) return;
-        const body = row.provider === 'discord' ? { content: text } : { text };
+        const body = row.provider === 'discord' ? { content: text, allowed_mentions: { parse: [] } } : { text: escapeChat(text) };
         await http(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
       })
     );
@@ -94,7 +100,8 @@ export async function verifyAndDescribe(provider: Provider, secret: string, opts
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(provider === 'discord' ? { content: 'FlowSync is connected ✅' } : { text: 'FlowSync is connected ✅' }),
   });
-  if (!res.ok) throw new Error(`The webhook answered ${res.status}. Check the URL and try again.`);
+  if (res.status >= 300 && res.status < 400) throw new Error('That URL redirects somewhere else. Paste the direct webhook URL.');
+  if (!res.ok) throw new Error('The webhook did not accept the test message. Check the URL and try again.');
   return { accountLabel: provider === 'teams' ? 'Microsoft Teams channel' : `${provider[0].toUpperCase()}${provider.slice(1)} channel` };
 }
 
@@ -209,7 +216,7 @@ export async function syncGithub(teamId: string, settings: SuiteSettings): Promi
   if (!row) throw new Error('GitHub is not connected.');
   const token = decryptSecret(row.secretEnc);
   const comps = await prisma.productComponent.findMany({ where: { teamId, repoFullName: { not: null } }, select: { repoFullName: true }, take: 30 });
-  const repos = Array.from(new Set(comps.map(c => c.repoFullName!).filter(r => /^[\w.-]+\/[\w.-]+$/.test(r))));
+  const repos = Array.from(new Set(comps.map(c => c.repoFullName!).filter(r => /^[\w.-]+\/[\w.-]+$/.test(r) && !r.split('/').some(s => s === '.' || s === '..'))));
   let pulls = 0;
   let linked = 0;
   const errors: string[] = [];

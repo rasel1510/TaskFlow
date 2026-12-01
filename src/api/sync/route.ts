@@ -68,7 +68,9 @@ export async function GET() {
         ) AS team,
         (SELECT count(*) || ':' || coalesce(floor(extract(epoch FROM max("updatedAt")) * 1000)::text, '0')
            FROM "ProjectMessage" WHERE "projectId" IN (SELECT id FROM ws_projects)) AS messages,
-        (SELECT count(*) || ':' || coalesce(floor(extract(epoch FROM max("createdAt")) * 1000)::text, '0')
+        -- The activity log is append-only, so its newest entry alone tells us something changed
+        -- (an index lookup on (teamId, createdAt) — stays fast however large the log grows)
+        (SELECT coalesce(floor(extract(epoch FROM max("createdAt")) * 1000)::text, '0')
            FROM "AuditLog" WHERE "teamId" = ${teamId}) AS suite
     `;
     const row = rows[0];

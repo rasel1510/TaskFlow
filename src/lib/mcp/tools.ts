@@ -7,6 +7,7 @@
 
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
+import { nextTaskNumber } from '@/lib/taskNumbers';
 import { McpToolDefinition, McpToolCallResult } from './types';
 import { logActivity } from '@/lib/activity';
 import { recomputeProjectProgress } from '@/lib/projectProgress';
@@ -409,8 +410,7 @@ async function handleCreateTask(
   const priority = (allowedPriorities.includes(priorityStr) ? priorityStr : 'medium') as Prisma.TaskCreateInput['priority'];
 
   // Auto-generate taskNumber TF-XXX
-  const taskCount = await prisma.task.count();
-  const taskNumber = `TF-${String(taskCount + 1).padStart(3, '0')}`;
+  const taskNumber = await nextTaskNumber();
 
 
 

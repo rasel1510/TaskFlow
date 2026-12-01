@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reportClientError } from '@/lib/reportClientError';
 
 interface ErrorProps {
   error: Error & { digest?: string };
@@ -10,6 +11,7 @@ interface ErrorProps {
 export default function ErrorPage({ error, reset }: ErrorProps) {
   useEffect(() => {
     console.error('[FlowSync App Error]:', error);
+    reportClientError(error, 'app');
 
     // Auto-recover from chunk or module loading errors caused by cache updates
     const isChunkOrModuleError =

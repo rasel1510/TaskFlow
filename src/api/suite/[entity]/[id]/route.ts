@@ -2,7 +2,7 @@
  * src/api/suite/[entity]/[id]/route.ts — read, edit and delete one suite record (company-scoped).
  */
 import { NextRequest } from 'next/server';
-import { ENTITIES } from '@/lib/suite/entities';
+import { getEntity } from '@/lib/suite/entities';
 import { requireSuite, fail, ok, audit } from '@/lib/suite/server';
 import { delegate, checkLinks, cleanInput, canDelete } from '@/lib/suite/records';
 
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ entity: string; id: string }> };
 
 async function load(entity: string, id: string) {
-  const def = ENTITIES[entity];
+  const def = getEntity(entity);
   if (!def) return { error: fail(404, 'NOT_FOUND', 'Unknown record type') } as const;
   const access = await requireSuite(def.module);
   if (!access.ok) return { error: access.response } as const;
@@ -45,6 +45,18 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (Object.keys(data).length === 0) return ok(r.record);
   const linkError = await checkLinks(def, data, ctx.teamId);
   if (linkError) return fail(400, 'BAD_LINK', linkError);
+  const guardError = def.guard?.(ctx, r.record, data);
+  if (guardError) return fail(403, 'FORBIDDEN', guardError);
+
+  // Reassigning a record (owner, manager, assignee …) is for its current owner or a manager —
+  // otherwise anyone could make themselves the owner and then delete it.
+  // (Taking an unassigned record for yourself is fine.)
+  const ownerFields = def.ownerFields || [];
+  const changed = [...ownerFields, ...(def.people || [])].filter(f => f in data && (data[f] ?? null) !== (r.record[f] ?? null));
+  const claimingFree = changed.every(f => (r.record[f] ?? null) === null && data[f] === ctx.userId);
+  if (changed.length && !claimingFree && !ctx.isManager && !ownerFields.some(f => r.record[f] === ctx.userId)) {
+    return fail(403, 'FORBIDDEN', 'Only its owner or a company Admin / Project Manager can reassign this.');
+  }
 
   try {
     const updated = await delegate(def.model).update({ where: { id }, data });

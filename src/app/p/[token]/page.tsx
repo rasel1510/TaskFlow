@@ -173,8 +173,8 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
   const compIds = components.map(c => c.id);
   const [deploys, open, recentIncidents] = await Promise.all([
     prisma.deployment.findMany({ where: { teamId: link.teamId, componentId: { in: compIds }, environment: 'production' }, select: { componentId: true, state: true, deployedAt: true }, orderBy: { deployedAt: 'desc' }, take: 200 }),
-    prisma.incident.findMany({ where: { teamId: link.teamId, status: { not: 'resolved' }, OR: [{ componentId: { in: compIds } }, { componentId: null }] }, select: { title: true, status: true, severity: true, startedAt: true }, orderBy: { startedAt: 'desc' }, take: 10 }),
-    prisma.incident.findMany({ where: { teamId: link.teamId, status: 'resolved', resolvedAt: { gte: new Date(Date.now() - 14 * 86400000) }, OR: [{ componentId: { in: compIds } }, { componentId: null }] }, select: { title: true, startedAt: true, resolvedAt: true }, orderBy: { resolvedAt: 'desc' }, take: 10 }),
+    prisma.incident.findMany({ where: { teamId: link.teamId, status: { not: 'resolved' }, componentId: { in: compIds } }, select: { title: true, status: true, severity: true, startedAt: true }, orderBy: { startedAt: 'desc' }, take: 10 }),
+    prisma.incident.findMany({ where: { teamId: link.teamId, status: 'resolved', resolvedAt: { gte: new Date(Date.now() - 14 * 86400000) }, componentId: { in: compIds } }, select: { title: true, startedAt: true, resolvedAt: true }, orderBy: { resolvedAt: 'desc' }, take: 10 }),
   ]);
   const operational = open.length === 0;
   return (

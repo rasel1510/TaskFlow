@@ -113,16 +113,25 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     if (status === 'loading') return;
 
     try {
-      const params = new URLSearchParams();
-      if (sessionUserId)    params.set('userId',    sessionUserId);
-      if (sessionUserEmail) params.set('userEmail', sessionUserEmail);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-
-      const res = await fetch(`/api/tasks${qs}`, { signal });
-      if (!res.ok) throw new Error(`Failed to fetch tasks: ${res.status}`);
-      const envelope = await res.json();
-      // Handle both old raw-array and new { success, data } envelope shapes
-      const rawData: DBTask[] = Array.isArray(envelope) ? envelope : (envelope?.data ?? []);
+      // Load every page (100 per request) so nobody with more than one page of tasks misses any.
+      // Bounded at 20 pages (2,000 tasks) to keep memory and network use predictable.
+      const MAX_PAGES = 20;
+      const rawData: DBTask[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const params = new URLSearchParams({ limit: '100' });
+        if (sessionUserId)    params.set('userId',    sessionUserId);
+        if (sessionUserEmail) params.set('userEmail', sessionUserEmail);
+        if (cursor) params.set('cursor', cursor);
+        const res = await fetch(`/api/tasks?${params.toString()}`, { signal });
+        if (!res.ok) throw new Error(`Failed to fetch tasks: ${res.status}`);
+        const envelope = await res.json();
+        // Handle both old raw-array and new { success, data } envelope shapes
+        const pageItems: DBTask[] = Array.isArray(envelope) ? envelope : (envelope?.data ?? []);
+        rawData.push(...pageItems);
+        cursor = !Array.isArray(envelope) && envelope?.meta?.hasMore ? envelope.meta.nextCursor ?? null : null;
+        if (!cursor) break;
+      }
       const data: DBTask[] = rawData.map(t => ({
         ...t,
         dueDate: cleanDueDate(t.dueDate),

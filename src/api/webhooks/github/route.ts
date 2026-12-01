@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   const teamId = req.nextUrl.searchParams.get('team') || '';
   if (!/^[\w-]{10,40}$/.test(teamId)) return NextResponse.json({ ok: false }, { status: 404 });
+  if (Number(req.headers.get('content-length') || 0) > 2_000_000) return NextResponse.json({ ok: false }, { status: 413 });
   const raw = await req.text();
   if (raw.length > 2_000_000) return NextResponse.json({ ok: false }, { status: 413 });
   try {

@@ -52,6 +52,7 @@ function parseSafeDate(raw: unknown): Date | undefined {
 }
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
+import { nextTaskNumber } from '@/lib/taskNumbers';
 import { auth } from '@/auth';
 import { CreateTaskSchema, TaskQuerySchema, validationError } from '@/lib/validators';
 import { logActivity } from '@/lib/activity';
@@ -345,8 +346,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Auto-generate taskNumber TF-XXX
-    const taskCount = await prisma.task.count();
-    const taskNumber = `TF-${String(taskCount + 1).padStart(3, '0')}`;
+    const taskNumber = await nextTaskNumber();
 
     const newTask = await prisma.task.create({
       data: {

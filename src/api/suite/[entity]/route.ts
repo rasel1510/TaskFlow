@@ -7,7 +7,7 @@
  * The record types and their rules live in src/lib/suite/entities.ts.
  */
 import { NextRequest } from 'next/server';
-import { ENTITIES } from '@/lib/suite/entities';
+import { getEntity } from '@/lib/suite/entities';
 import { requireSuite, fail, ok, audit } from '@/lib/suite/server';
 import { delegate, checkLinks, cleanInput } from '@/lib/suite/records';
 import { afterCreate } from '@/lib/suite/hooks';
@@ -18,7 +18,7 @@ type Ctx = { params: Promise<{ entity: string }> };
 
 export async function GET(req: NextRequest, { params }: Ctx) {
   const { entity } = await params;
-  const def = ENTITIES[entity];
+  const def = getEntity(entity);
   if (!def) return fail(404, 'NOT_FOUND', 'Unknown record type');
   const access = await requireSuite(def.module);
   if (!access.ok) return access.response;
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
 
 export async function POST(req: NextRequest, { params }: Ctx) {
   const { entity } = await params;
-  const def = ENTITIES[entity];
+  const def = getEntity(entity);
   if (!def) return fail(404, 'NOT_FOUND', 'Unknown record type');
   if (def.readOnly) return fail(405, 'READ_ONLY', `${def.label}s are added automatically.`);
   const access = await requireSuite(def.module);
@@ -73,6 +73,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const data = cleanInput(parsed.data);
   const linkError = await checkLinks(def, data, ctx.teamId);
   if (linkError) return fail(400, 'BAD_LINK', linkError);
+  const guardError = def.guard?.(ctx, null, data);
+  if (guardError) return fail(403, 'FORBIDDEN', guardError);
 
   if (def.creatorField) data[def.creatorField] = ctx.userId;
   def.prepare?.(data);

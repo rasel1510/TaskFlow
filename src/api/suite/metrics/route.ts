@@ -171,7 +171,8 @@ export async function GET(req: NextRequest) {
   const ctx = access.value;
   const allowed = insightSections(ctx.department, ctx.role);
   const section = req.nextUrl.searchParams.get('section') || 'overview';
-  if (!(section in allowed) || !allowed[section as keyof typeof allowed]) {
+  const SECTIONS = ['overview', 'engineering', 'sales', 'marketing', 'customers'] as const;
+  if (!(SECTIONS as readonly string[]).includes(section) || !allowed[section as (typeof SECTIONS)[number]]) {
     return fail(403, 'NOT_YOUR_DEPARTMENT', 'These numbers are not available for your department.');
   }
   try {
