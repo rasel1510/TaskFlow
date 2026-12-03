@@ -14,9 +14,11 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const name = String(body.name || '').trim();
-    // Company type: "software" switches on the Software Company suite; anything else is "general"
-    const workspaceType = body.workspaceType === 'software' ? 'software' : 'general';
     const industry = typeof body.industry === 'string' ? body.industry.trim().slice(0, 80) || null : null;
+    // Only the "Other" industry switches on the Software Company suite (engineering, sales, marketing,
+    // customers). Every other industry — including "IT & Software" — gets the general workspace.
+    // Decided here on the server from the industry, never from a client-sent flag.
+    const workspaceType = industry === 'Other' ? 'software' : 'general';
 
     if (!name || name.length < 2) {
       return NextResponse.json(
