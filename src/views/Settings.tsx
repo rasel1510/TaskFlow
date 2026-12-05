@@ -18,13 +18,14 @@
  *   - Zero unmounted setState warnings (AbortController cleanup)
  */
 
-import { invalidateShared } from '@/lib/sharedFetch';
+import { invalidateShared, sharedFetchJson } from '@/lib/sharedFetch';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from '@/components/ui/Toast';
 import { Eye, EyeOff, Send, RefreshCw, Check, X, Lock } from 'lucide-react';
 import { toCompanyRole } from '@/lib/companyRoles';
+import { getProfileAvatar } from '@/lib/profileAvatar';
 import { SuiteSettingsPanel } from '@/components/suite/SuitePanels';
 
 /* ─────────────── types ─────────────── */
@@ -111,17 +112,6 @@ interface UserProfile {
   avatar: string;
   expertise?: string[];
   createdAt: string;
-}
-
-function avatarImageSource(value?: string | null) {
-  const source = value?.trim();
-  // Older Google sign-ups stored a generated avatar when Google supplied no photo.
-  if (source?.startsWith('https://api.dicebear.com/7.x/avataaars/svg?seed=')) return undefined;
-  return source && /^(https?:\/\/|\/(?!\/)|data:image\/)/i.test(source) ? source : undefined;
-}
-
-function firstTwoLetters(value?: string | null) {
-  return value?.toUpperCase().match(/\p{L}\p{M}*/gu)?.slice(0, 2).join('') ?? '';
 }
 
 interface MemberRow {
@@ -363,11 +353,10 @@ export default function Settings() {
   // Derived user roles with database-first priority
   const effectiveUserRole = profile?.role || (session?.user as { role?: string })?.role || '';
 
-  const profileAvatar = profile?.avatar ?? (session?.user as { avatar?: string })?.avatar;
-  const avatarPhoto = avatarImageSource(profileAvatar) ?? avatarImageSource(session?.user?.image);
-  const avatarName = pName.trim() || session?.user?.name?.trim() || '';
-  const avatarEmail = profile?.email || session?.user?.email;
-  const avatarInitials = firstTwoLetters(avatarName) || firstTwoLetters(avatarEmail) || '?';
+  const { name: avatarName, photo: avatarPhoto, initials: avatarInitials } = getProfileAvatar(
+    profile?.id === userId ? profile : null,
+    session?.user,
+  );
 
   // Close auto-suggest dropdown when clicking outside
   useEffect(() => {
@@ -393,16 +382,14 @@ export default function Settings() {
   }, [customSkill, pExpertise]);
 
   // Fetch profile when section opens or userId changes
-  const fetchProfileRef = useRef(false);
   const fetchProfile = useCallback(async (signal?: AbortSignal) => {
     if (!userId) return;
     setProfileFetching(true);
     try {
-      const res = await fetch(`/api/users/${userId}`, { signal });
+      const { ok, json } = await sharedFetchJson<{ success: boolean; data?: UserProfile }>(`/api/users/${userId}`);
       if (signal?.aborted) return;
-      if (res.ok) {
-        const json = await res.json();
-        const u: UserProfile = json.data;
+      if (ok && json?.success && json.data) {
+        const u = json.data;
         setProfile(u);
         setPName(u.name);
         setSecName(u.name);
@@ -469,6 +456,8 @@ export default function Settings() {
           setPName(json.data.name);
           setSecName(json.data.name);
         }
+        invalidateShared('/api/users/');
+        window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: json.data }));
         try {
           await updateSession?.({
             name: json.data.name,
@@ -477,8 +466,6 @@ export default function Settings() {
         } catch {
           // ignore session update errors
         }
-        invalidateShared('/api/users/');
-        window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: json.data }));
         toast.success('Profile saved');
       } else {
         const detailMsg = json.error?.details

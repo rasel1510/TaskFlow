@@ -2,7 +2,9 @@ import { sharedFetchJson } from '@/lib/sharedFetch';
 import { useState, useEffect } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useTaskContext } from '@/context/TaskContext';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { isSuperAdmin } from '@/lib/permissions';
+import { getProfileAvatar } from '@/lib/profileAvatar';
 import WorkspaceSwitcher from '@/components/workspace/WorkspaceSwitcher';
 import { useSuite } from '@/lib/suite/useSuite';
 import { MODULE_LABELS, type SuiteModule } from '@/lib/suite/departments';
@@ -37,6 +39,15 @@ interface NavItem {
   label: string;
   icon: React.ReactNode;
   badge?: number;
+}
+
+interface SidebarProfile {
+  id: string;
+  name?: string;
+  email?: string;
+  avatar?: string;
+  role?: string;
+  expertise?: string[];
 }
 
 function ChevronRight({ size = 16 }: { size?: number }) {
@@ -140,76 +151,39 @@ export default function Sidebar({ currentView, onNavigate, collapsed, onToggle, 
   const userId = (session?.user as { id?: string })?.id;
   const { suite } = useSuite();
   const suiteModules = suite?.enabled ? suite.modules || [] : [];
-  const [customName, setCustomName] = useState('');
-  const [customAvatar, setCustomAvatar] = useState('');
-  const [customRole, setCustomRole] = useState('');
-  const [expertiseRequired, setExpertiseRequired] = useState(false);
+  const [loadedProfile, setLoadedProfile] = useState<SidebarProfile | null>(null);
+  const profile = loadedProfile?.id === userId ? loadedProfile : null;
 
-  const currentName = customName || session?.user?.name || 'User';
-  const userName = currentName;
+  const { name, photo, initials } = getProfileAvatar(profile, session?.user);
+  const userName = name || 'User';
+  const expertiseRequired = Boolean(profile && !profile.expertise?.length);
   const isSuperAdminUser =
     Boolean((session?.user as any)?.isSuperAdmin) ||
     isSuperAdmin({
       email: session?.user?.email,
-      role: customRole || (session?.user as any)?.role,
+      role: profile?.role || (session?.user as any)?.role,
       teamName: (session?.user as any)?.teamName,
     });
   const userRole = isSuperAdminUser
     ? 'Super Admin'
-    : (customRole || (session?.user as { role?: string })?.role || 'Member');
-
-  const [avatarImgError, setAvatarImgError] = useState(false);
-  const rawAvatar = (customAvatar || (session?.user as { avatar?: string })?.avatar || '').trim();
-  const isAvatarUrl = Boolean(
-    rawAvatar &&
-    (rawAvatar.startsWith('http://') ||
-      rawAvatar.startsWith('https://') ||
-      rawAvatar.startsWith('/') ||
-      rawAvatar.startsWith('data:image/')) &&
-    !/^[A-Za-z]{1,4}$/.test(rawAvatar)
-  );
-  const userInitials = (function () {
-    if (rawAvatar && /^[A-Za-z]{1,3}$/.test(rawAvatar)) {
-      return rawAvatar.toUpperCase();
-    }
-    if (currentName && currentName.trim()) {
-      const parts = currentName.trim().split(/\s+/);
-      if (parts.length >= 2) {
-        return (parts[0][0] + parts[1][0]).toUpperCase();
-      }
-      return parts[0].slice(0, 2).toUpperCase();
-    }
-    return 'U';
-  })();
-  const userAvatar = isAvatarUrl ? rawAvatar : userInitials;
+    : (profile?.role || (session?.user as { role?: string })?.role || 'Member');
 
   // Check expertise matrix status and user profile
   useEffect(() => {
     if (!userId) return;
     let isMounted = true;
-    sharedFetchJson<{ success?: boolean; data?: { name?: string; avatar?: string; role?: string; expertise?: string[] } }>(`/api/users/${userId}`)
+    sharedFetchJson<{ success: boolean; data?: SidebarProfile }>(`/api/users/${userId}`)
       .then(({ json }) => {
-        if (!json) return;
-        if (isMounted && json.success && json.data) {
-          if (json.data.name) setCustomName(json.data.name);
-          if (json.data.avatar) setCustomAvatar(json.data.avatar);
-          if (json.data.role) setCustomRole(json.data.role);
-          const exp = json.data.expertise;
-          setExpertiseRequired(!Array.isArray(exp) || exp.length === 0);
-        }
+        const data = json?.data;
+        if (!isMounted || !json?.success || data?.id !== userId) return;
+        setLoadedProfile(current => current?.id === userId ? { ...data, ...current } : data);
       })
       .catch(() => {});
 
     const onProfileUpdate = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      if (customEvent.detail) {
-        if (customEvent.detail.name) setCustomName(customEvent.detail.name);
-        if (customEvent.detail.avatar) setCustomAvatar(customEvent.detail.avatar);
-        if (customEvent.detail.role) setCustomRole(customEvent.detail.role);
-        if (Array.isArray(customEvent.detail.expertise)) {
-          setExpertiseRequired(customEvent.detail.expertise.length === 0);
-        }
-      }
+      const { detail } = e as CustomEvent<SidebarProfile>;
+      if (detail?.id !== userId) return;
+      setLoadedProfile(current => current?.id === userId ? { ...current, ...detail } : detail);
     };
     window.addEventListener('user-profile-updated', onProfileUpdate);
     return () => {
@@ -432,19 +406,19 @@ export default function Sidebar({ currentView, onNavigate, collapsed, onToggle, 
         {/* Bottom user profile & session actions */}
         <div className={`flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-[#F3F4F6] transition-colors group ${collapsed ? 'md:flex-col md:px-0' : ''}`}>
           <div className="relative shrink-0">
-            <div className="w-7 h-7 rounded-full bg-[#2563EB] flex items-center justify-center overflow-hidden shrink-0">
-              {isAvatarUrl && !avatarImgError ? (
-                <img
-                  src={rawAvatar}
+            <Avatar className="h-7 w-7 bg-primary">
+              {photo && (
+                <AvatarImage
+                  src={photo}
                   alt={userName}
-                  className="w-full h-full object-cover rounded-full"
+                  className="object-cover"
                   referrerPolicy="no-referrer"
-                  onError={() => setAvatarImgError(true)}
                 />
-              ) : (
-                <span className="text-[11px] font-bold text-white select-none">{userInitials}</span>
               )}
-            </div>
+              <AvatarFallback className="bg-primary text-[11px] font-bold text-white select-none">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
           </div>
           <div className={`flex-1 min-w-0 md:${collapsed ? 'hidden' : 'block'}`}>
             <div className="text-[12.5px] font-semibold text-[#111111] truncate">{userName}</div>
