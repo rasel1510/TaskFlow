@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
+
 /**
  * Customers — accounts (health, onboarding, renewals), support tickets (SLA, escalation to
  * engineering), feature requests (votes and revenue), feedback (NPS) and client work
@@ -461,7 +463,7 @@ function ClientWork() {
 
 export default function CustomersHub(_props: { onTaskClick?: (id: string | null) => void }) {
   const { suite } = useSuite();
-  const [tab, setTab] = useState('accounts');
+  const [tab, setTab] = useWorkspaceTab(TABS.map(tab => tab.id), 'accounts');
   if (suite?.loadError) return <PageShell title="Customers"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Customers"><Empty title="Not available" /></PageShell>;
   return (

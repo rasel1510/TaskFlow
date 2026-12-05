@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
+
 import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
@@ -170,8 +172,9 @@ interface ProjectDetailProps {
   onBack: () => void;
   onTaskClick: (taskId: string) => void;
   onCreateTask?: (projectId: string) => void;
-  initialTab?: 'overview' | 'tasks' | 'about' | 'milestones' | 'members' | 'messages' | 'settings';
 }
+
+const PROJECT_TABS = ['overview', 'tasks', 'about', 'milestones', 'members', 'messages', 'settings'] as const;
 
 function getTwoLetterCapital(name?: string | null, fallbackAvatar?: string | null): string {
   if (fallbackAvatar && /^[A-Za-z]{2}$/.test(fallbackAvatar.trim())) {
@@ -337,13 +340,11 @@ export default function ProjectDetail({
   projectId,
   onBack,
   onTaskClick,
-  initialTab = 'overview',
 }: ProjectDetailProps) {
   const [project, setProject] = useState<ProjectData | null>(() => cachedProjectDetails.get(projectId) || null);
   const [loading, setLoading] = useState(() => !cachedProjectDetails.has(projectId));
-  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'about' | 'members' | 'messages' | 'settings'>(
-    initialTab === 'milestones' ? 'about' : (initialTab as any) || 'overview'
-  );
+  const [tab, setActiveTab] = useWorkspaceTab(PROJECT_TABS, 'overview');
+  const activeTab = tab === 'milestones' ? 'about' : tab;
   const [taskSearch, setTaskSearch] = useState('');
   const [taskStatusFilter, setTaskStatusFilter] = useState('all');
   const [activeRowMenuId, setActiveRowMenuId] = useState<string | null>(null);
@@ -914,12 +915,6 @@ export default function ProjectDetail({
     fetchMembers();
     return () => controller.abort();
   }, [fetchProject, fetchMembers]);
-
-  useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab === 'milestones' ? 'about' : initialTab);
-    }
-  }, [initialTab]);
 
   useEffect(() => {
     if (activeTab === 'members') {

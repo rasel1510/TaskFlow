@@ -5,7 +5,8 @@
  * incidents, docs, QA, infrastructure and connections.
  */
 import { SkeletonRegion, StatCardSkeleton } from '@/components/ui/Skeleton';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
 import { useRecords, type Rec } from '@/lib/suite/useRecords';
 import { useSuite } from '@/lib/suite/useSuite';
 import { Badge, Cell, Empty, PageShell, ProgressBar, Row, SectionHeader, Skeleton, Stat, Table, ago, date } from '@/components/suite/ui';
@@ -137,9 +138,7 @@ function Overview({ onOpenTask, goTo }: { onOpenTask: (id: string) => void; goTo
 
 export default function EngineeringHub({ onTaskClick }: { onTaskClick: (id: string | null) => void; onOpenProject?: (id: string) => void }) {
   const { suite } = useSuite();
-  const [tab, setTab] = useState(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab')) || 'overview');
-  const tabs = useMemo(() => TABS, []);
-  const current = tabs.some(t => t.id === tab) ? tab : 'overview';
+  const [current, setTab] = useWorkspaceTab(TABS.map(tab => tab.id), 'overview');
 
   if (suite?.loadError) return <PageShell title="Engineering"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) {
@@ -151,7 +150,7 @@ export default function EngineeringHub({ onTaskClick }: { onTaskClick: (id: stri
   }
 
   return (
-    <PageShell title="Engineering" subtitle={suite?.teamName} tabs={tabs} tab={current} onTab={setTab}>
+    <PageShell title="Engineering" subtitle={suite?.teamName} tabs={TABS} tab={current} onTab={setTab}>
       {current === 'overview' && <Overview onOpenTask={id => onTaskClick(id)} goTo={setTab} />}
       {current === 'sprints' && <Sprints onOpenTask={id => onTaskClick(id)} />}
       {current === 'products' && <Products />}

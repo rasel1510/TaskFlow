@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
+
 /**
  * Insights — company measures by department: overview (leaders), engineering (DORA + flow),
  * sales, marketing and customers. Lightweight bar charts (no chart library).
@@ -217,8 +219,7 @@ export default function InsightsHub() {
       s.customers && { id: 'customers', label: 'Customers' },
     ].filter(Boolean) as { id: string; label: string }[];
   }, [suite?.insights]);
-  const [tab, setTab] = useState('');
-  const current = tabs.find(t => t.id === tab)?.id ?? tabs[0]?.id;
+  const [current, setTab] = useWorkspaceTab(tabs.map(tab => tab.id), tabs[0]?.id ?? '');
 
   if (suite?.loadError) return <PageShell title="Insights"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Insights"><Empty title="Not available" /></PageShell>;

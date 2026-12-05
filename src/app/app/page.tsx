@@ -30,6 +30,13 @@ import PWAModal from '@/components/PWAModal';
 import CopilotDrawer from '@/components/copilot/CopilotDrawer';
 import DraggableFlowAiButton from '@/components/copilot/DraggableFlowAiButton';
 import { useLiveSyncEngine } from '@/lib/liveSync';
+import {
+  readWorkspaceLocation,
+  updateWorkspaceUrl,
+  workspaceTaskUrl,
+  workspaceViewUrl,
+  type WorkspaceView,
+} from '@/lib/workspaceNavigation';
 import dynamic from 'next/dynamic';
 
 // Software Company suite screens — loaded only when opened (other companies never download them)
@@ -40,85 +47,32 @@ const MarketingHub = dynamic(() => import('@/views/suite/MarketingHub'), { loadi
 const CustomersHub = dynamic(() => import('@/views/suite/CustomersHub'), { loading: ModuleSkeleton });
 const InsightsHub = dynamic(() => import('@/views/suite/InsightsHub'), { loading: ModuleSkeleton });
 
-type View =
-  | 'dashboard'
-  | 'tasks'
-  | 'kanban'
-  | 'projects'
-  | 'project-detail'
-  | 'team'
-  | 'calendar'
-  | 'timeline'
-  | 'reports'
-  | 'billing'
-  | 'settings'
-  | 'inbox'
-  | 'super-admin'
-  | 'engineering'
-  | 'sales'
-  | 'marketing'
-  | 'customers'
-  | 'insights';
-
-const SUITE_VIEWS = ['engineering', 'sales', 'marketing', 'customers', 'insights'];
+function redirectToLogin() {
+  const { pathname, search, hash } = window.location;
+  const params = new URLSearchParams({ callbackUrl: pathname + search + hash });
+  window.location.replace(`/auth/login?${params}`);
+}
 
 function AppContent() {
   // Live updates: comments, tasks, notifications and team changes appear without Refresh
   useLiveSyncEngine();
   const { data: session, status } = useSession();
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const [view, setView] = useState<View>('dashboard');
+  const { view, projectId: selectedProjectId, taskId: selectedTask } = readWorkspaceLocation(useSearchParams());
   // Tablets (768–1023px) start with the icon-only sidebar so pages keep their width; laptops get the full one
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== 'undefined' && window.innerWidth >= 768 && window.innerWidth < 1024
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [selectedTask, setSelectedTask] = useState<string | null>(null);
-
-  // Synchronize selected task with browser URL query parameter without triggering page reload
   const handleSelectTask = useCallback((id: string | null) => {
-    setSelectedTask(id);
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (id) {
-        url.searchParams.set('task', id);
-      } else {
-        url.searchParams.delete('task');
-        url.searchParams.delete('taskId');
-      }
-      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-    }
+    updateWorkspaceUrl(workspaceTaskUrl(new URL(window.location.href), id), 'replaceState');
   }, []);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [projectDetailTab, setProjectDetailTab] = useState<'overview' | 'tasks' | 'about' | 'milestones' | 'members' | 'messages' | 'settings'>('overview');
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [createTaskDate, setCreateTaskDate] = useState<string | undefined>(undefined);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [isPWAModalOpen, setIsPWAModalOpen] = useState(false);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isVerifying, setIsVerifying] = useState(true);
-
-  // Deep linking to a project, task, or specific view (e.g. billing)
-  useEffect(() => {
-    if (searchParams) {
-      const targetPid = searchParams.get('projectId');
-      const targetTaskId = searchParams.get('task') || searchParams.get('taskId');
-      const targetView = searchParams.get('view') as View;
-
-      if (targetPid) {
-        setSelectedProjectId(targetPid);
-        setView('project-detail');
-      }
-      if (targetTaskId) {
-        setSelectedTask(targetTaskId);
-      }
-      if (targetView && ['dashboard', 'tasks', 'kanban', 'projects', 'project-detail', 'team', 'calendar', 'timeline', 'reports', 'billing', 'settings', 'inbox', 'super-admin', ...SUITE_VIEWS].includes(targetView)) {
-        setView(targetView);
-      }
-    }
-  }, [searchParams]);
 
   // Authoritative Payment & Company Setup Gates:
   // If registered user signs in without payment, ALWAYS redirect to Payment page (/onboarding/plans).
@@ -127,7 +81,7 @@ function AppContent() {
   useEffect(() => {
     if (status === 'loading') return;
     if (status === 'unauthenticated') {
-      window.location.replace('/auth/login');
+      redirectToLogin();
       return;
     }
 
@@ -136,8 +90,9 @@ function AppContent() {
       try {
         // Shared with the Dashboard's billing request (one network call per load)
         const res = await sharedFetchJson<{ data?: { hasPaid?: boolean; hasCompletedOnboarding?: boolean; teamId?: string } }>('/api/billing');
+        if (!isMounted) return;
         if (res.status === 401) {
-          window.location.replace('/auth/login');
+          redirectToLogin();
           return;
         }
         if (res.ok) {
@@ -167,10 +122,11 @@ function AppContent() {
         console.warn('Workspace verification network error:', err);
       }
 
+      if (!isMounted) return;
       // Fallback check from session token if billing endpoint had a temporary glitch
       const user = session?.user as any;
       if (!session || !user) {
-        window.location.replace('/auth/login');
+        redirectToLogin();
         return;
       }
       if (!user?.hasPaid) {
@@ -233,23 +189,17 @@ function AppContent() {
     projectId: string,
     tab: 'overview' | 'tasks' | 'about' | 'milestones' | 'members' | 'messages' | 'settings' = 'overview'
   ) => {
-    setSelectedProjectId(projectId);
-    setProjectDetailTab(tab);
-    setView('project-detail');
+    updateWorkspaceUrl(workspaceViewUrl(new URL(window.location.href), 'project-detail', projectId, tab));
   };
 
-  const navigateTo = (v: View) => {
-    if (v !== 'project-detail') {
-      setSelectedProjectId(null);
-      setProjectDetailTab('overview');
-    }
-    setView(v);
+  const navigateTo = (view: WorkspaceView) => {
+    updateWorkspaceUrl(workspaceViewUrl(new URL(window.location.href), view));
   };
 
   const renderView = () => {
     switch (view) {
       case 'dashboard':
-        return <Dashboard onTaskClick={handleSelectTask} onViewChange={v => setView(v)} />;
+        return <Dashboard onTaskClick={handleSelectTask} onViewChange={navigateTo} />;
       case 'tasks':
         return <MyTasks onTaskClick={handleSelectTask} onCreateTask={() => setShowCreateTask(true)} />;
       case 'kanban':
@@ -257,29 +207,20 @@ function AppContent() {
       case 'projects':
         return (
           <Projects
-            onViewChange={v => setView(v)}
+            onViewChange={navigateTo}
             onSelectProject={id => handleOpenProject(id, 'overview')}
           />
         );
       case 'project-detail':
         return selectedProjectId ? (
           <ProjectDetail
+            key={selectedProjectId}
             projectId={selectedProjectId}
-            initialTab={projectDetailTab}
-            onBack={() => {
-              setSelectedProjectId(null);
-              setProjectDetailTab('overview');
-              setView('projects');
-            }}
+            onBack={() => navigateTo('projects')}
             onTaskClick={handleSelectTask}
             onCreateTask={() => setShowCreateTask(true)}
           />
-        ) : (
-          <Projects
-            onViewChange={v => setView(v)}
-            onSelectProject={id => handleOpenProject(id, 'overview')}
-          />
-        );
+        ) : null;
       case 'calendar':
         return (
           <CalendarView
@@ -489,17 +430,13 @@ function AppContent() {
         <CommandPalette
           isOpen={commandPaletteOpen}
           onClose={() => setCommandPaletteOpen(false)}
-          onNavigateView={v => {
-            if (v !== 'project-detail') setSelectedProjectId(null);
-            setView(v);
-          }}
+          onNavigateView={navigateTo}
           onSelectTask={id => {
             handleSelectTask(id);
             setCommandPaletteOpen(false);
           }}
           onSelectProject={id => {
-            setSelectedProjectId(id);
-            setView('project-detail');
+            handleOpenProject(id);
             setCommandPaletteOpen(false);
           }}
           onCreateTask={() => {

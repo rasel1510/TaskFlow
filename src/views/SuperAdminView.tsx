@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
+
 import { SkeletonRegion, SkeletonRows, StatCardSkeleton } from '@/components/ui/Skeleton';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
@@ -106,13 +108,13 @@ interface PlatformMetrics {
   paidInvoicesCount: number;
 }
 
-type TabType = 'companies' | 'users' | 'invoices' | 'free' | 'system';
+const ADMIN_TABS = ['companies', 'users', 'invoices', 'free', 'system'] as const;
 
 export default function SuperAdminView() {
   const { data: session } = useSession();
   const toast = useToast();
 
-  const [activeTab, setActiveTab] = useState<TabType>('companies');
+  const [activeTab, setActiveTab] = useWorkspaceTab(ADMIN_TABS, 'companies');
   const [loading, setLoading] = useState(true);
   const [metrics, setMetrics] = useState<PlatformMetrics | null>(null);
   const [companies, setCompanies] = useState<CompanyItem[]>([]);

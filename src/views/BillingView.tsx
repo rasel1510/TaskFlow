@@ -1,6 +1,7 @@
 'use client';
 
 import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
+import { clearWorkspaceCheckout, updateWorkspaceUrl } from '@/lib/workspaceNavigation';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import {
@@ -106,9 +107,7 @@ export default function BillingView() {
           })
           .catch(err => console.error('Verification error:', err))
           .finally(() => {
-            // Clean URL query parameters
-            const cleanUrl = window.location.pathname;
-            window.history.replaceState({}, '', cleanUrl);
+            updateWorkspaceUrl(clearWorkspaceCheckout(new URL(window.location.href), sessionId), 'replaceState');
           });
       }
     }
