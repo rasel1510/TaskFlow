@@ -1,3 +1,4 @@
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { useState, useEffect, useCallback } from 'react';
 
 interface HeaderNotificationItem {
@@ -222,6 +223,7 @@ export default function Header({
   onProjectClick,
 }: HeaderProps) {
   const [showNotifs, setShowNotifs] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
   const [notificationsList, setNotificationsList] = useState<HeaderNotificationItem[]>([]);
   const [notifTab, setNotifTab] = useState<NotifActivityTab>('all');
   const [filterUnreadOnly, setFilterUnreadOnly] = useState(false);
@@ -236,6 +238,8 @@ export default function Header({
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return;
       console.error('[Header] Failed to fetch notifications:', err);
+    } finally {
+      if (!signal?.aborted) setNotificationsLoading(false);
     }
   }, []);
 
@@ -436,7 +440,9 @@ export default function Header({
 
                 {/* Notification Items List */}
                 <div className="max-h-[min(380px,calc(100dvh-230px))] overflow-y-auto overscroll-contain divide-y divide-[#F1F3F5]">
-                  {filteredNotifications.length === 0 ? (
+                  {notificationsLoading && notificationsList.length === 0 ? (
+                    <SkeletonRows label="Loading notifications" rows={3} className="p-3" rowClassName="h-12" />
+                  ) : filteredNotifications.length === 0 ? (
                     <div className="text-center py-10 px-4">
                       <p className="text-[13px] font-medium text-[rgba(17,17,17,0.6)]">No notifications</p>
                       <p className="text-[11.5px] text-[rgba(17,17,17,0.4)] mt-0.5">

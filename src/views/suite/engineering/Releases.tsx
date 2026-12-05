@@ -1,5 +1,6 @@
 'use client';
 
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useMemo } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { useRecords, suiteApi, type Rec } from '@/lib/suite/useRecords';
@@ -86,7 +87,9 @@ function ReleaseDetail({ rec, api }: { rec: Rec; api: RecordApi }) {
           <span className="text-[11.5px] text-neutral-500 tabular-nums">{done} / {work.items.length} done</span>
         </div>
         <ProgressBar value={work.items.length ? (done / work.items.length) * 100 : 0} tone="green" />
-        {work.items.length === 0 ? (
+        {work.loading && work.items.length === 0 ? (
+          <SkeletonRows label="Loading release work" rows={3} className="mt-2" />
+        ) : work.items.length === 0 ? (
           <p className="text-[12.5px] text-neutral-500 mt-2">Link work items to this release from their drawer (Release field).</p>
         ) : (
           <ul className="mt-2 divide-y divide-[#F1F1F1] border border-[#E5E7EB] rounded-xl max-h-56 overflow-y-auto">

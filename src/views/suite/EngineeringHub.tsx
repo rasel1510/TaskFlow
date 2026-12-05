@@ -4,6 +4,7 @@
  * Engineering — the software team's home: my work, sprints, products, releases, deployments,
  * incidents, docs, QA, infrastructure and connections.
  */
+import { SkeletonRegion, StatCardSkeleton } from '@/components/ui/Skeleton';
 import React, { useMemo, useState } from 'react';
 import { useRecords, type Rec } from '@/lib/suite/useRecords';
 import { useSuite } from '@/lib/suite/useSuite';
@@ -48,12 +49,19 @@ function Overview({ onOpenTask, goTo }: { onOpenTask: (id: string) => void; goTo
 
   return (
     <div className="space-y-8">
+      {((mine.loading && !mine.items.length) || sprints.loading || sprintWork.loading || incidents.loading || releases.loading) ? (
+        <SkeletonRegion label="Loading engineering summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[0, 1, 2, 3].map(index => <StatCardSkeleton key={index} />)}
+        </SkeletonRegion>
+      ) : (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Assigned to me" value={mine.loading ? '—' : mine.items.length} hint="Open work items" />
         <Stat label={active ? active.name : 'Active sprint'} value={active ? `${sprintWork.items.length ? Math.round((done / sprintWork.items.length) * 100) : 0}%` : '—'} hint={active ? `${done} of ${sprintWork.items.length} done · ends ${date(active.endDate)}` : 'No sprint running'} />
         <Stat label="Open incidents" value={openIncidents.length} tone={openIncidents.length ? 'bad' : 'good'} hint={openIncidents.length ? openIncidents[0].title : 'All clear'} />
         <Stat label="Next release" value={nextRelease ? nextRelease.version : '—'} hint={nextRelease ? `${STAGE_LABEL[nextRelease.stage]}${nextRelease.targetDate ? ` · ${date(nextRelease.targetDate)}` : ''}` : 'Nothing planned'} />
       </div>
+
+      )}
 
       <section>
         <SectionHeader title="My work" hint={suite?.me ? undefined : undefined} />
@@ -77,7 +85,7 @@ function Overview({ onOpenTask, goTo }: { onOpenTask: (id: string) => void; goTo
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section>
           <SectionHeader title="Open pull requests" actions={<button type="button" onClick={() => goTo('settings')} className="text-[12px] text-[#2563EB] cursor-pointer">GitHub settings</button>} />
-          {prs.items.length === 0 ? (
+          {prs.loading && prs.items.length === 0 ? <Skeleton rows={3} /> : prs.items.length === 0 ? (
             <p className="text-[12.5px] text-neutral-500 border border-[#E5E7EB] rounded-xl px-4 py-6 text-center">No open pull requests synced. Connect GitHub and add repos to your product components.</p>
           ) : (
             <ul className="divide-y divide-[#F1F1F1] border border-[#E5E7EB] rounded-xl">
@@ -97,7 +105,7 @@ function Overview({ onOpenTask, goTo }: { onOpenTask: (id: string) => void; goTo
         </section>
         <section>
           <SectionHeader title="Production" actions={<button type="button" onClick={() => goTo('deployments')} className="text-[12px] text-[#2563EB] cursor-pointer">All deployments</button>} />
-          {deploys.items.length === 0 ? (
+          {deploys.loading && deploys.items.length === 0 ? <Skeleton rows={3} /> : deploys.items.length === 0 ? (
             <p className="text-[12.5px] text-neutral-500 border border-[#E5E7EB] rounded-xl px-4 py-6 text-center">No production deployments yet.</p>
           ) : (
             <ul className="divide-y divide-[#F1F1F1] border border-[#E5E7EB] rounded-xl">
@@ -133,6 +141,7 @@ export default function EngineeringHub({ onTaskClick }: { onTaskClick: (id: stri
   const tabs = useMemo(() => TABS, []);
   const current = tabs.some(t => t.id === tab) ? tab : 'overview';
 
+  if (suite?.loadError) return <PageShell title="Engineering"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) {
     return (
       <PageShell title="Engineering">

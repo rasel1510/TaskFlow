@@ -292,6 +292,7 @@ function Brand() {
 export default function MarketingHub() {
   const { suite } = useSuite();
   const [tab, setTab] = useState('campaigns');
+  if (suite?.loadError) return <PageShell title="Marketing"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Marketing"><Empty title="Not available" /></PageShell>;
   return (
     <PageShell title="Marketing" subtitle={suite?.teamName} tabs={TABS} tab={tab} onTab={setTab}>

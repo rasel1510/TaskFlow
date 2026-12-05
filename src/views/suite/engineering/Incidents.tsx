@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from '@/components/ui/Skeleton';
 import React, { useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { suiteApi, useRecords, type Rec } from '@/lib/suite/useRecords';
@@ -107,7 +108,7 @@ function OnCall() {
         <div className="flex-1 min-w-0">
           <p className="text-[12px] text-neutral-500">On call now</p>
           <div className="mt-1 flex flex-wrap gap-3">
-            {current.length ? current.map(s => <Person key={s.id} name={memberName(s.userId)} />) : <span className="text-[13px] text-neutral-500">Nobody — add a shift</span>}
+            {shifts.loading && shifts.items.length === 0 ? <Skeleton className="h-7 w-28 rounded-full" /> : current.length ? current.map(s => <Person key={s.id} name={memberName(s.userId)} />) : <span className="text-[13px] text-neutral-500">Nobody — add a shift</span>}
           </div>
           {upcoming.length > 0 && (
             <p className="text-[11.5px] text-neutral-500 mt-2">

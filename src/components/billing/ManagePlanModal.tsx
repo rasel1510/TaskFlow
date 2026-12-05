@@ -9,9 +9,7 @@ import {
   ArrowRight,
   Loader2,
   AlertTriangle,
-  Gift,
   CheckCircle2,
-  ChevronDown,
   Info,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
@@ -20,23 +18,16 @@ interface ManagePlanModalProps {
   open: boolean;
   onClose: () => void;
   currentPlan: string;
-  billingCycle?: string;
-  paymentMethod?: {
-    brand: string;
-    last4: string;
-    expMonth: number | null;
-    expYear: number | null;
-  } | null;
-  onSuccess: (newPlan: string) => void;
+  teamId?: string;
+  onDowngraded: (teamId: string) => void;
 }
 
 export default function ManagePlanModal({
   open,
   onClose,
   currentPlan,
-  billingCycle = 'monthly',
-  paymentMethod,
-  onSuccess,
+  teamId,
+  onDowngraded,
 }: ManagePlanModalProps) {
   const isPro = currentPlan === 'pro';
   const toast = useToast();
@@ -44,13 +35,6 @@ export default function ManagePlanModal({
   const [loadingCheckout, setLoadingCheckout] = useState(false);
   const [loadingPortal, setLoadingPortal] = useState(false);
   const [loadingDowngrade, setLoadingDowngrade] = useState(false);
-
-  // Promo code states
-  const [showPromo, setShowPromo] = useState(false);
-  const [promoCode, setPromoCode] = useState('');
-  const [promoLoading, setPromoLoading] = useState(false);
-  const [promoError, setPromoError] = useState<string | null>(null);
-  const [promoSuccess, setPromoSuccess] = useState<string | null>(null);
 
   // Downgrade confirmation state
   const [showDowngradeConfirm, setShowDowngradeConfirm] = useState(false);
@@ -145,17 +129,15 @@ export default function ManagePlanModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'downgrade_to_basic',
+          teamId,
         }),
       });
 
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success && data.data?.plan === 'basic' && data.data.teamId === teamId && teamId) {
         setSuccessMsg(data.data?.message || 'Your workspace is now on the Basic plan.');
         setShowDowngradeConfirm(false);
-        onSuccess(data.data?.plan === 'pro' ? 'pro' : 'basic');
-        setTimeout(() => {
-          onClose();
-        }, 1200);
+        onDowngraded(teamId);
       } else {
         setErrorMsg(data.error || 'Failed to downgrade plan. Please try again.');
       }
@@ -163,37 +145,6 @@ export default function ManagePlanModal({
       setErrorMsg('Failed to downgrade plan. Please try again.');
     } finally {
       setLoadingDowngrade(false);
-    }
-  };
-
-  // ─── 4. Action: Apply 100% Promo Code ───
-  const handleApplyPromo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!promoCode.trim()) return;
-
-    setPromoLoading(true);
-    setPromoError(null);
-    setPromoSuccess(null);
-
-    try {
-      const res = await fetch('/api/billing', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'apply_promo_code', promoCode: promoCode.trim() }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (data.success && data.data?.url) {
-        // Valid code → Stripe Checkout with the discount applied
-        setPromoSuccess('Code accepted. Opening checkout…');
-        window.location.href = data.data.url;
-        return;
-      }
-      setPromoError(data.error || 'That promotion code isn’t valid or has expired.');
-      setPromoLoading(false);
-    } catch (err) {
-      setPromoError('Check your internet connection and try again.');
-      setPromoLoading(false);
     }
   };
 
@@ -260,7 +211,7 @@ export default function ManagePlanModal({
                   Are you sure you want to downgrade to Basic?
                 </h4>
                 <p className="text-[11.5px] text-amber-800/90 dark:text-amber-300/90 mt-1 leading-relaxed">
-                  Your workspace will immediately switch to the Free Basic Plan. FlowSync AI Copilot, MCP Server integrations, and unlimited project creation will be restricted. Your existing project data will remain safe.
+                  Basic takes effect immediately and Pro renewal stops. This change does not issue a refund. You’ll keep your existing projects and lose access to Pro features.
                 </p>
               </div>
             </div>
@@ -291,13 +242,13 @@ export default function ManagePlanModal({
 
             {/* ═══ CARD 1: Basic Plan ($0) ═══ */}
             <div
-              className={`rounded-xl p-5 border relative flex flex-col justify-between transition-all duration-200 ${!isPro
-                  ? 'border-blue-600 dark:border-blue-500 bg-slate-50/60 dark:bg-slate-950/50 shadow-xs ring-1 ring-blue-600/20'
+              className={`rounded-xl p-5 border-2 relative flex flex-col justify-between transition-all duration-200 ${!isPro
+                  ? 'border-emerald-600 dark:border-emerald-500 bg-gradient-to-b from-emerald-50/20 via-white to-white dark:from-emerald-950/20 dark:via-slate-900 dark:to-slate-900 shadow-sm'
                   : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/60'
                 }`}
             >
               {!isPro && (
-                <span className="absolute -top-3 right-5 bg-blue-600 text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-xs flex items-center gap-1">
+                <span className="absolute -top-3 right-5 bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-xs flex items-center gap-1">
                   <CheckCircle2 size={11} />
                   Current Plan
                 </span>
@@ -477,71 +428,6 @@ export default function ManagePlanModal({
             </div>
 
           </div>
-
-          {/* ═══ Promo Code Redemption Accordion (Mobbin Style) ═══ */}
-          {!isPro && (
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
-              {!showPromo ? (
-                <button
-                  type="button"
-                  onClick={() => setShowPromo(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  <Gift size={13} />
-                  <span>Have a promo coupon or discount code? Click here to redeem</span>
-                  <ChevronDown size={13} />
-                </button>
-              ) : (
-                <form onSubmit={handleApplyPromo} className="space-y-2 animate-fadeIn">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      <Gift size={13} className="text-blue-600" />
-                      <span>Redeem Promotional Voucher</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowPromo(false)}
-                      className="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      Hide
-                    </button>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="Enter promo code"
-                      value={promoCode}
-                      onChange={e => setPromoCode(e.target.value.toUpperCase())}
-                      className="flex-1 px-3 py-2 rounded-lg text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-slate-900 dark:text-white uppercase placeholder:text-slate-400"
-                    />
-                    <button
-                      type="submit"
-                      disabled={promoLoading || !promoCode.trim()}
-                      className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white transition-colors disabled:opacity-50 cursor-pointer shrink-0 flex items-center gap-1.5"
-                    >
-                      {promoLoading && <Loader2 size={12} className="animate-spin" />}
-                      <span>Apply Voucher</span>
-                    </button>
-                  </div>
-
-                  {promoError && (
-                    <p className="text-[11.5px] text-rose-600 dark:text-rose-400 flex items-center gap-1 mt-1">
-                      <AlertTriangle size={12} />
-                      <span>{promoError}</span>
-                    </p>
-                  )}
-
-                  {promoSuccess && (
-                    <p className="text-[11.5px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 mt-1">
-                      <CheckCircle2 size={12} />
-                      <span>{promoSuccess}</span>
-                    </p>
-                  )}
-                </form>
-              )}
-            </div>
-          )}
 
         </div>
 

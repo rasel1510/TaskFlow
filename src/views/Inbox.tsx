@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { useLiveRefresh } from '@/lib/liveSync';
@@ -293,18 +294,19 @@ export default function Inbox({ onTaskClick, onProjectClick, onNavigate }: Inbox
 
       {/* Notifications List */}
       <div className="flex-1 overflow-y-auto divide-y divide-[#F3F4F6]">
-        {loading ? (
-          <div className="p-6 space-y-4">
-            {[1, 2, 3, 4].map(i => (
-              <div key={i} className="flex items-start gap-4 p-4 rounded-xl border border-[#E5E7EB] bg-white animate-pulse">
-                <div className="w-8 h-8 rounded-lg bg-[#E5E7EB] shrink-0" />
-                <div className="flex-1 space-y-2">
-                  <div className="w-48 h-4 bg-[#E5E7EB] rounded" />
-                  <div className="w-full h-3 bg-[#F3F4F6] rounded" />
+        {loading && notifications.length === 0 ? (
+          <SkeletonRegion label="Loading inbox" className="flex flex-col gap-1">
+            {[0, 1, 2, 3].map(index => (
+              <div key={index} className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-6">
+                <Skeleton className="size-8 shrink-0 rounded-lg" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-48 max-w-full" />
+                  <Skeleton className="h-3 w-3/4" />
                 </div>
+                <Skeleton className="h-3 w-10" />
               </div>
             ))}
-          </div>
+          </SkeletonRegion>
         ) : filteredNotifications.length === 0 ? (
           <div className="flex-1 h-full min-h-[300px] flex flex-col items-center justify-center text-center p-8">
             <div className="w-14 h-14 rounded-2xl bg-[#F3F4F6] flex items-center justify-center mb-3">

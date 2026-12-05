@@ -39,7 +39,7 @@ import { Delta, DeltaIcon, DeltaValue } from '@/components/delta';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { StatCardSkeleton, TaskRowSkeleton } from '@/components/ui/Skeleton';
+import { Skeleton, SkeletonRegion, SkeletonRows, StatCardSkeleton, TaskRowSkeleton } from '@/components/ui/Skeleton';
 import { Area, AreaChart, CartesianGrid, LabelList, Pie, PieChart, XAxis, YAxis } from 'recharts';
 import { NumberPopIn } from '@/components/NumberPopIn';
 import {
@@ -177,6 +177,7 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
     }
   }, [session?.user]);
 
+  const [summaryLoading, setSummaryLoading] = useState(true);
   const [summary, setSummary] = useState<{
     weeklyVelocity: VelocityItem[];
     projectSummary: ProjectSummaryItem[];
@@ -199,7 +200,8 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
         if (err.name !== 'AbortError') {
           // graceful fallback to local computed data
         }
-      });
+      })
+      .finally(() => { if (!controller.signal.aborted) setSummaryLoading(false); });
 
     return () => {
       controller.abort();
@@ -498,7 +500,7 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
             </CardHeader>
 
             <CardContent className="pt-2 pb-4">
-              {mounted ? (
+              {mounted && !(isLoading && tasks.length === 0) ? (
                 <ChartContainer className="h-[240px] w-full" config={volumeChartConfig}>
                   <AreaChart data={velocityData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                     <defs>
@@ -548,9 +550,9 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
                   </AreaChart>
                 </ChartContainer>
               ) : (
-                <div className="h-[240px] flex items-center justify-center text-xs text-muted-foreground">
-                  Loading telemetry chart...
-                </div>
+                <SkeletonRegion label="Loading sprint velocity chart" className="flex h-[240px] flex-col justify-evenly px-3">
+                  {[0, 1, 2, 3, 4].map(index => <Skeleton key={index} className="h-px w-full" />)}
+                </SkeletonRegion>
               )}
             </CardContent>
           </Card>
@@ -576,7 +578,7 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
             </CardHeader>
 
             <CardContent className="my-auto py-2">
-              {mounted ? (
+              {mounted && !(isLoading && tasks.length === 0) ? (
                 circularData.length > 0 ? (
                   <ChartContainer
                     className="mx-auto aspect-square max-h-[260px] w-full"
@@ -614,9 +616,10 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
                   </div>
                 )
               ) : (
-                <div className="h-[240px] flex items-center justify-center text-xs text-muted-foreground">
-                  Loading circular chart...
-                </div>
+                <SkeletonRegion label="Loading task distribution chart" className="relative flex h-[240px] items-center justify-center">
+                  <Skeleton className="size-36 rounded-full" />
+                  <div aria-hidden="true" className="absolute size-24 rounded-full bg-card" />
+                </SkeletonRegion>
               )}
             </CardContent>
 
@@ -663,7 +666,13 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(!summary?.projectSummary || summary.projectSummary.length === 0) ? (
+                  {summaryLoading && !summary ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="p-4">
+                        <SkeletonRows label="Loading project health" rows={3} rowClassName="h-7" />
+                      </TableCell>
+                    </TableRow>
+                  ) : (!summary?.projectSummary || summary.projectSummary.length === 0) ? (
                     <TableRow>
                       <TableCell colSpan={4} className="h-28 text-center text-xs text-muted-foreground">
                         No active projects found.
@@ -855,10 +864,10 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
               </div>
             </CardHeader>
             <CardContent className="space-y-4 pt-1">
-              {(!summary?.teamWorkload || summary.teamWorkload.length === 0) ? (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  Team telemetry initializing...
-                </div>
+              {summaryLoading && !summary ? (
+                <SkeletonRows label="Loading team workload" rows={3} rowClassName="h-8" />
+              ) : (!summary?.teamWorkload || summary.teamWorkload.length === 0) ? (
+                <div className="py-8 text-center text-xs text-muted-foreground">No team workload data yet.</div>
               ) : (
                 summary.teamWorkload.slice(0, 5).map((member, i) => {
                   const percent =

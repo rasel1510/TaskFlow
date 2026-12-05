@@ -5,6 +5,7 @@
  * engineering), feature requests (votes and revenue), feedback (NPS) and client work
  * (change requests, billable time, payment milestones and the client portal link).
  */
+import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { useLiveRefresh } from '@/lib/liveSync';
@@ -343,7 +344,7 @@ function PortalLink({ projectId }: { projectId: string }) {
         {state?.enabled && state.url && <p className="text-[12px] text-[#2563EB] break-all mt-1">{state.url}</p>}
       </div>
       <div className="flex gap-2 shrink-0">
-        {state?.enabled ? (
+        {!state ? <Skeleton className="h-8 w-24" /> : state.enabled ? (
           <>
             <Button size="sm" onClick={() => navigator.clipboard?.writeText(state.url || '').then(() => toast.success('Link copied'))}>Copy link</Button>
             <Button size="sm" variant="danger" onClick={disable}>Turn off</Button>
@@ -364,7 +365,8 @@ function ClientWork() {
   const billableMinutes = time.items.filter(t => t.billable).reduce((s, t) => s + t.minutes, 0);
   const billableValue = time.items.filter(t => t.billable && t.rateCents).reduce((s, t) => s + Math.round((t.minutes / 60) * t.rateCents), 0);
 
-  if (!suite?.projects?.length) return <Empty title="No projects yet" hint="Client work is tracked per project. Win a deal or create a project first." />;
+  if (!suite) return <SkeletonRegion label="Loading client projects"><Skeleton className="h-9 w-60" /></SkeletonRegion>;
+  if (!suite.projects?.length) return <Empty title="No projects yet" hint="Client work is tracked per project. Win a deal or create a project first." />;
 
   return (
     <div className="space-y-8">
@@ -460,6 +462,7 @@ function ClientWork() {
 export default function CustomersHub(_props: { onTaskClick?: (id: string | null) => void }) {
   const { suite } = useSuite();
   const [tab, setTab] = useState('accounts');
+  if (suite?.loadError) return <PageShell title="Customers"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Customers"><Empty title="Not available" /></PageShell>;
   return (
     <PageShell title="Customers" subtitle={suite?.teamName} tabs={TABS} tab={tab} onTab={setTab}>

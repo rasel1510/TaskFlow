@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton, SkeletonRegion, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useTasks, type DBTask } from '@/context/TaskContext';
 import {
@@ -55,7 +56,8 @@ function formatReadableDate(dateKey: string): string {
 }
 
 export default function CalendarView({ onTaskClick, onCreateTask }: CalendarViewProps) {
-  const { tasks } = useTasks();
+  const { tasks, isLoading } = useTasks();
+  const loadingTasks = isLoading && tasks.length === 0;
 
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() => toDateKey(new Date()));
@@ -845,7 +847,19 @@ export default function CalendarView({ onTaskClick, onCreateTask }: CalendarView
         {/* Responsive: Full grid on desktop; Hybrid grid + day     */}
         {/* agenda sheet on mobile to guarantee readability.        */}
         {/* ======================================================= */}
-        {viewMode === 'month' && (
+        {loadingTasks && (viewMode === 'agenda' ? (
+          <SkeletonRows label="Loading calendar agenda" className="mx-auto w-full max-w-3xl p-4 sm:p-6" rowClassName="h-14" />
+        ) : (
+          <SkeletonRegion label="Loading calendar tasks" className="grid flex-1 auto-rows-fr grid-cols-7 overflow-hidden border-t border-slate-200">
+            {Array.from({ length: viewMode === 'month' ? 35 : 7 }, (_, index) => (
+              <div key={index} className="min-h-14 space-y-2 border-r border-b border-slate-100 p-2 sm:min-h-[105px]">
+                <Skeleton className="size-3" />
+                {index % 3 === 0 && <Skeleton className="h-5 w-full" />}
+              </div>
+            ))}
+          </SkeletonRegion>
+        ))}
+        {!loadingTasks && viewMode === 'month' && (
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
             {/* Days header: Mon Tue Wed Thu Fri Sat Sun */}
             <div className="grid grid-cols-7 border-b border-[#E5E7EB] bg-[#FAFAFA] shrink-0 text-center py-2">
@@ -1127,7 +1141,7 @@ export default function CalendarView({ onTaskClick, onCreateTask }: CalendarView
         {/* VIEW 2: WEEK VIEW                                       */}
         {/* Multi-column layout with rich task cards                */}
         {/* ======================================================= */}
-        {viewMode === 'week' && (
+        {!loadingTasks && viewMode === 'week' && (
           <div className="flex-1 overflow-x-auto bg-white">
             <div className="min-w-[760px] h-full grid grid-cols-7 divide-x divide-[#E5E7EB] overflow-y-auto">
               {weekDays.map((cell, idx) => {
@@ -1243,7 +1257,7 @@ export default function CalendarView({ onTaskClick, onCreateTask }: CalendarView
         {/* VIEW 3: AGENDA VIEW                                     */}
         {/* Clean chronological schedule feed                       */}
         {/* ======================================================= */}
-        {viewMode === 'agenda' && (
+        {!loadingTasks && viewMode === 'agenda' && (
           <div className="flex-1 overflow-y-auto bg-[#F9FAFB] p-3 sm:p-6">
             <div className="max-w-3xl mx-auto space-y-6">
               {agendaSections.length === 0 ? (

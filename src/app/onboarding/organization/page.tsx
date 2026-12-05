@@ -1,5 +1,6 @@
 'use client';
 
+import { FormSkeleton } from '@/components/ui/Skeleton';
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import OnboardingHeader from '@/components/onboarding/OnboardingHeader';
@@ -156,16 +157,7 @@ function OnboardingOrganizationContent() {
     }
   };
 
-  if (checkingPayment) {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-[#F0F6FF] via-[#F8FAFC] to-[#EFF6FF] dark:from-[#0B1120] dark:via-[#0F172A] dark:to-[#0B1120] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#2563EB] border-t-transparent" />
-          <span className="text-xs font-medium text-slate-500">Verifying payment status...</span>
-        </div>
-      </div>
-    );
-  }
+  if (checkingPayment) return <OrganizationSkeleton />;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#F0F6FF] via-[#F8FAFC] to-[#EFF6FF] dark:from-[#0B1120] dark:via-[#0F172A] dark:to-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col font-sans relative overflow-x-hidden transition-colors">
@@ -364,13 +356,20 @@ function OnboardingOrganizationContent() {
   );
 }
 
+function OrganizationSkeleton() {
+  return (
+    <div className="min-h-screen bg-[#F0F6FF] dark:bg-[#0B1120]">
+      <OnboardingHeader currentStep={4} />
+      <main className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
+        <FormSkeleton label="Loading organization setup" className="mx-auto max-w-xl sm:p-8" />
+      </main>
+    </div>
+  );
+}
+
 export default function OnboardingOrganizationPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-[#F0F6FF] dark:bg-[#0B1120] flex items-center justify-center text-xs font-semibold text-slate-400">
-        Loading organization setup...
-      </div>
-    }>
+    <Suspense fallback={<OrganizationSkeleton />}>
       <OnboardingOrganizationContent />
     </Suspense>
   );

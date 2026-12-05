@@ -545,6 +545,7 @@ function Targets() {
 export default function SalesHub({ onOpenProject }: { onOpenProject?: (id: string) => void }) {
   const { suite } = useSuite();
   const [tab, setTab] = useState('pipeline');
+  if (suite?.loadError) return <PageShell title="Sales"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Sales"><Empty title="Not available" /></PageShell>;
   return (
     <PageShell title="Sales" subtitle={suite?.teamName} tabs={TABS} tab={tab} onTab={setTab}>

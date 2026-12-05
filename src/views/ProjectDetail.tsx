@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useTasks } from '@/context/TaskContext';
@@ -269,7 +270,8 @@ const cachedProjectDetails = new Map<string, ProjectData>();
 
 function ProjectDetailSkeleton({ onBack }: { onBack: () => void }) {
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-white animate-pulse">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-white">
+      <span role="status" className="sr-only">Loading project</span>
       {/* Top Banner Navigation Skeleton */}
       <div className="border-b border-[#E5E7EB] bg-white px-4 sm:px-6 py-3.5 sm:py-4">
         <button
@@ -284,13 +286,13 @@ function ProjectDetailSkeleton({ onBack }: { onBack: () => void }) {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="h-6 sm:h-7 w-48 bg-gray-200 rounded-md" />
+            <Skeleton className="h-6 sm:h-7 w-48 rounded-md" />
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="h-8 w-24 bg-gray-100 rounded-lg" />
-            <div className="h-8 w-24 bg-gray-200 rounded-lg" />
-            <div className="h-8 w-20 bg-gray-100 rounded-lg" />
+            <Skeleton className="h-8 w-24 rounded-lg" />
+            <Skeleton className="h-8 w-24 rounded-lg" />
+            <Skeleton className="h-8 w-20 rounded-lg" />
           </div>
         </div>
 
@@ -298,7 +300,7 @@ function ProjectDetailSkeleton({ onBack }: { onBack: () => void }) {
         <div className="flex items-center gap-4 sm:gap-5 mt-5 sm:mt-6 border-b border-[#F3F4F6]">
           {['Overview', 'Tasks', 'About', 'Team', 'Messages'].map((tab, idx) => (
             <div key={idx} className="pb-2.5">
-              <div className="h-4 w-16 bg-gray-200 rounded" />
+              <Skeleton className="h-4 w-16 rounded" />
             </div>
           ))}
         </div>
@@ -310,19 +312,19 @@ function ProjectDetailSkeleton({ onBack }: { onBack: () => void }) {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="bg-white border border-[#E5E7EB] rounded-xl p-4 shadow-xs space-y-2">
-              <div className="h-3 w-20 bg-gray-200 rounded" />
-              <div className="h-7 w-12 bg-gray-200 rounded" />
-              <div className="h-2.5 w-24 bg-gray-100 rounded" />
+              <Skeleton className="h-3 w-20 rounded" />
+              <Skeleton className="h-7 w-12 rounded" />
+              <Skeleton className="h-2.5 w-24 rounded" />
             </div>
           ))}
         </div>
 
         {/* Tasks / Overview Body Skeleton */}
         <div className="bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden shadow-xs p-5 space-y-4">
-          <div className="h-4 w-32 bg-gray-200 rounded" />
+          <Skeleton className="h-4 w-32 rounded" />
           <div className="space-y-3">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-12 w-full bg-gray-50 rounded-xl border border-gray-100" />
+              <Skeleton key={i} className="h-12 w-full rounded-xl border border-gray-100" />
             ))}
           </div>
         </div>
@@ -509,7 +511,7 @@ export default function ProjectDetail({
 
   // Messages state (Team Chat)
   const [messages, setMessages] = useState<ProjectMessage[]>([]);
-  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesLoading, setMessagesLoading] = useState(true);
   const [messageText, setMessageText] = useState('');
   const [attachedImage, setAttachedImage] = useState<{ dataUrl: string; name: string; size: number } | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
@@ -1820,7 +1822,7 @@ export default function ProjectDetail({
                 </div>
 
                 {joinRequestsLoading ? (
-                  <div className="p-4 text-center text-[12px] text-gray-400">Checking pending requests...</div>
+                  <SkeletonRows label="Loading project requests" rows={2} rowClassName="h-12" />
                 ) : joinRequests.filter(r => r.status === 'pending').length === 0 ? (
                   <div className="p-4 rounded-xl border border-dashed border-[#E5E7EB] bg-[#FAFAFB] text-center text-[12.5px] text-[rgba(17,17,17,0.45)]">
                     No pending join requests for this project.
@@ -1953,15 +1955,15 @@ export default function ProjectDetail({
               {membersLoading ? (
                 <div className="space-y-2.5">
                   {[1, 2, 3].map((i) => (
-                    <div key={i} className="flex items-center justify-between p-4 rounded-xl border border-[#E5E7EB] bg-white animate-pulse">
+                    <div key={i} className="flex items-center justify-between p-4 rounded-xl border border-[#E5E7EB] bg-white">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-[#F3F4F6]" />
+                        <Skeleton className="size-10 rounded-full" />
                         <div className="space-y-1.5">
-                          <div className="h-4 bg-[#E5E7EB] rounded w-32" />
-                          <div className="h-3 bg-[#F3F4F6] rounded w-44" />
+                          <Skeleton className="h-4 w-32 rounded" />
+                          <Skeleton className="h-3 w-44 rounded" />
                         </div>
                       </div>
-                      <div className="h-6 w-20 bg-[#F3F4F6] rounded-full" />
+                      <Skeleton className="h-6 w-20 rounded-full" />
                     </div>
                   ))}
                 </div>
@@ -2923,10 +2925,7 @@ export default function ProjectDetail({
               }}
             >
               {messagesLoading && messages.length === 0 ? (
-                <div className="py-24 flex flex-col items-center justify-center gap-2.5 text-slate-400 text-[13px]">
-                  <div className="w-5 h-5 border-2 border-[#2563EB] border-t-transparent rounded-full animate-spin" />
-                  Loading project conversation...
-                </div>
+                <SkeletonRows label="Loading project conversation" className="p-4" rowClassName="h-12 w-3/4 max-w-sm" />
               ) : filteredMessages.length === 0 ? (
                 <div className="py-20 text-center text-[13px] text-slate-400 space-y-2.5">
                   <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 shadow-2xs">

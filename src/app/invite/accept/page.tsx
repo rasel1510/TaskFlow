@@ -11,6 +11,7 @@
  *  - "Decline" (button or email link) → confirm, inviter is notified
  */
 
+import { FormSkeleton, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { signIn, signOut } from 'next-auth/react';
@@ -189,12 +190,7 @@ function InviteAcceptContent() {
       </div>
 
       <div className="rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_4px_24px_-8px_rgba(0,0,0,0.08)] p-6 sm:p-7">
-        {view === 'loading' && (
-          <div className="py-10 flex flex-col items-center gap-3 text-[13px] text-[rgba(17,17,17,0.55)]">
-            <Loader2 className="w-5 h-5 animate-spin text-[#2563EB]" />
-            Loading your invitation…
-          </div>
-        )}
+        {view === 'loading' && <SkeletonRows label="Loading invitation" rows={3} rowClassName="h-10" />}
 
         {view === 'invalid' && (
           <div className="text-center py-4">
@@ -402,14 +398,7 @@ function InviteAcceptContent() {
 export default function InviteAcceptPage() {
   return (
     <main className="min-h-screen w-full flex items-center justify-center bg-[#F9FAFB] px-4 py-10">
-      <Suspense
-        fallback={
-          <div className="flex items-center gap-2 text-[13px] text-[rgba(17,17,17,0.55)]">
-            <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
-            Loading invitation…
-          </div>
-        }
-      >
+      <Suspense fallback={<FormSkeleton label="Loading invitation" className="max-w-[440px]" />}>
         <InviteAcceptContent />
       </Suspense>
     </main>

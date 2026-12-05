@@ -5,6 +5,7 @@
  * Pending requests first; the Super Admin approves or declines, and can revoke an approval.
  */
 
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
@@ -97,9 +98,7 @@ export default function FreeAccessRequests({ query = '' }: { query?: string }) {
       </div>
 
       {rows === null ? (
-        <div className="py-12 flex justify-center">
-          <Loader2 className="w-5 h-5 animate-spin text-neutral-400" />
-        </div>
+<SkeletonRows label="Loading free-use requests" rows={3} className="p-5" rowClassName="h-12" />
       ) : error ? (
         <p className="px-5 py-10 text-center text-[13px] text-[#DC2626]">{error}</p>
       ) : visible.length === 0 ? (
