@@ -7,7 +7,6 @@ import {
   FileText,
   Download,
   CheckCircle2,
-  ShieldCheck,
   RefreshCw,
   Search,
   Sparkles,
@@ -216,7 +215,7 @@ export default function BillingView() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           
           {/* Card 1: Subscription Tier */}
-          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col justify-between space-y-4">
+          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Active Plan
@@ -238,20 +237,10 @@ export default function BillingView() {
                   : 'Free tier with up to 5 projects and standard Kanban board.'}
               </p>
             </div>
-
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11.5px] text-slate-500 dark:text-slate-400">
-              <span>Billing cycle: {isPro ? 'Monthly ($20/mo)' : 'Free ($0/mo)'}</span>
-              <button
-                onClick={() => setManagePlanOpen(true)}
-                className="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                {isPro ? 'Manage plan' : 'Upgrade to Pro'}
-              </button>
-            </div>
           </div>
 
           {/* Card 2: Payment Method (Stripe) */}
-          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col justify-between space-y-4">
+          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Payment Gateway
@@ -290,18 +279,10 @@ export default function BillingView() {
                 </div>
               </div>
             )}
-
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11.5px] text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                <ShieldCheck size={13} />
-                {isPro ? 'PCI Level 1 Protected' : 'Free Tier Active'}
-              </span>
-              <span className="text-slate-400 dark:text-slate-500">{isPro ? '256-bit SSL' : 'Zero Charges'}</span>
-            </div>
           </div>
 
           {/* Card 3: Total Invoices & Spend */}
-          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col justify-between space-y-4">
+          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Billing History
@@ -315,11 +296,6 @@ export default function BillingView() {
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                 Total of {invoices.length} transaction receipt{invoices.length === 1 ? '' : 's'} recorded.
               </p>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11.5px] text-slate-500 dark:text-slate-400">
-              <span>Status: {isPro ? 'Up to date' : 'Free Workspace'}</span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-medium">{isPro ? '100% Tax Compliant' : 'Zero Invoices'}</span>
             </div>
           </div>
 

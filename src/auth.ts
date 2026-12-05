@@ -175,10 +175,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               data: {
                 email,
                 name: user.name || profile?.name || email.split('@')[0],
-                avatar:
-                  user.image ||
-                  (profile as any)?.picture ||
-                  `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(email)}`,
+                avatar: user.image || (typeof profile?.picture === 'string' ? profile.picture : ''),
                 role: 'Admin',
                 emailVerified: new Date(),
                 plan: 'free',
