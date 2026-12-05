@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
+
 /**
  * src/views/Settings.tsx
  *
@@ -333,7 +335,7 @@ const roleLabel = (role?: string) =>
 ════════════════════════════════════════ */
 
 export default function Settings() {
-  const [section, setSection] = useState<Section>('profile');
+  const [section, setSection] = useWorkspaceTab(navItems.map(item => item.id), 'profile');
   const { data: session, status: sessionStatus, update: updateSession } = useSession();
   const toast = useToast();
   const userId = (session?.user as { id?: string })?.id ?? '';

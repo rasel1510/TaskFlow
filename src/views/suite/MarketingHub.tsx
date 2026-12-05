@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
+
 /**
  * Marketing — campaigns (with lead attribution), content calendar (incl. release launch
  * checklists) and the brand kit.
@@ -291,7 +293,7 @@ function Brand() {
 
 export default function MarketingHub() {
   const { suite } = useSuite();
-  const [tab, setTab] = useState('campaigns');
+  const [tab, setTab] = useWorkspaceTab(TABS.map(tab => tab.id), 'campaigns');
   if (suite?.loadError) return <PageShell title="Marketing"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Marketing"><Empty title="Not available" /></PageShell>;
   return (

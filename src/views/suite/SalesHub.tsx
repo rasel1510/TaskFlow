@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceTab } from '@/lib/useWorkspaceTab';
+
 /**
  * Sales — pipeline, contacts, activities (follow-ups), proposals and targets.
  */
@@ -544,7 +546,7 @@ function Targets() {
 
 export default function SalesHub({ onOpenProject }: { onOpenProject?: (id: string) => void }) {
   const { suite } = useSuite();
-  const [tab, setTab] = useState('pipeline');
+  const [tab, setTab] = useWorkspaceTab(TABS.map(tab => tab.id), 'pipeline');
   if (suite?.loadError) return <PageShell title="Sales"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Sales"><Empty title="Not available" /></PageShell>;
   return (
