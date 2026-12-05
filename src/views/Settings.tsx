@@ -4,7 +4,7 @@
  * src/views/Settings.tsx
  *
  * Fully live settings view:
- *   - Profile:       PATCH /api/users/:id  (name, job title, avatar initials, skills)
+ *   - Profile:       PATCH /api/users/:id  (name and skills)
  *   - Security:      PATCH /api/users/:id/password  (bcrypt verify + update)
  *   - General:       read-only workspace details (name, member count, your role); people are managed on the Team page
  *   - Notifications: GET/PATCH /api/notifications/preferences (localStorage as instant cache)
@@ -21,6 +21,7 @@
 import { invalidateShared } from '@/lib/sharedFetch';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from '@/components/ui/Toast';
 import { Eye, EyeOff, Send, RefreshCw, Check, X, Lock } from 'lucide-react';
 import { toCompanyRole } from '@/lib/companyRoles';
@@ -110,6 +111,17 @@ interface UserProfile {
   avatar: string;
   expertise?: string[];
   createdAt: string;
+}
+
+function avatarImageSource(value?: string | null) {
+  const source = value?.trim();
+  // Older Google sign-ups stored a generated avatar when Google supplied no photo.
+  if (source?.startsWith('https://api.dicebear.com/7.x/avataaars/svg?seed=')) return undefined;
+  return source && /^(https?:\/\/|\/(?!\/)|data:image\/)/i.test(source) ? source : undefined;
+}
+
+function firstTwoLetters(value?: string | null) {
+  return value?.toUpperCase().match(/\p{L}\p{M}*/gu)?.slice(0, 2).join('') ?? '';
 }
 
 interface MemberRow {
@@ -342,7 +354,6 @@ export default function Settings() {
 
   const [pName, setPName] = useState('');
   const [secName, setSecName] = useState('');
-  const [pAvatar, setPAvatar] = useState('');
   const [pExpertise, setPExpertise] = useState<string[]>([]);
   const [customSkill, setCustomSkill] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -351,6 +362,12 @@ export default function Settings() {
 
   // Derived user roles with database-first priority
   const effectiveUserRole = profile?.role || (session?.user as { role?: string })?.role || '';
+
+  const profileAvatar = profile?.avatar ?? (session?.user as { avatar?: string })?.avatar;
+  const avatarPhoto = avatarImageSource(profileAvatar) ?? avatarImageSource(session?.user?.image);
+  const avatarName = pName.trim() || session?.user?.name?.trim() || '';
+  const avatarEmail = profile?.email || session?.user?.email;
+  const avatarInitials = firstTwoLetters(avatarName) || firstTwoLetters(avatarEmail) || '?';
 
   // Close auto-suggest dropdown when clicking outside
   useEffect(() => {
@@ -389,7 +406,6 @@ export default function Settings() {
         setProfile(u);
         setPName(u.name);
         setSecName(u.name);
-        setPAvatar(u.avatar);
         setPExpertise(Array.isArray(u.expertise) ? u.expertise : []);
       }
     } catch {
@@ -433,7 +449,6 @@ export default function Settings() {
     try {
       const payload: {
         name?: string;
-        avatar?: string;
         expertise: string[];
       } = {
         expertise: pExpertise,
@@ -441,9 +456,6 @@ export default function Settings() {
 
       const trimmedName = pName.trim() || session?.user?.name || profile?.name;
       if (trimmedName) payload.name = trimmedName;
-
-      const trimmedAvatar = pAvatar.trim() || (session?.user as { avatar?: string })?.avatar || profile?.avatar;
-      if (trimmedAvatar) payload.avatar = trimmedAvatar;
 
       const res = await fetch(`/api/users/${userId}`, {
         method: 'PATCH',
@@ -725,7 +737,7 @@ export default function Settings() {
         {/* ━━━━━━━━━━━━━━  PROFILE  ━━━━━━━━━━━━━━ */}
         {section === 'profile' && (
           <div className="max-w-3xl">
-            <SectionHeader title="Profile" description="How you appear to your teammates across FlowSync." />
+            <SectionHeader title="Profile" />
 
             {profileFetching && !profile ? (
               <div className="flex items-center gap-2 text-[13px] text-[rgba(17,17,17,0.45)] py-6">
@@ -734,21 +746,20 @@ export default function Settings() {
             ) : (
               <div className="space-y-5">
                 <Panel title="Personal information">
-                  <Row label="Avatar" htmlFor="settings-initials" hint="Shown when you have no profile photo. Up to 2 letters.">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-[#2563EB] flex items-center justify-center text-[14px] font-semibold text-white select-none shrink-0">
-                        {pAvatar || pName?.slice(0, 2)?.toUpperCase() || '?'}
-                      </div>
-                      <input
-                        id="settings-initials"
-                        type="text"
-                        maxLength={2}
-                        value={pAvatar}
-                        onChange={e => setPAvatar(e.target.value.toUpperCase())}
-                        placeholder="AB"
-                        className="w-20 h-9 px-3 border border-[#E5E7EB] rounded-lg bg-white text-[13.5px] text-center font-medium uppercase text-[#111111] outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] transition-[border-color,box-shadow] duration-150 ease-out"
-                      />
-                    </div>
+                  <Row label="Avatar">
+                    <Avatar>
+                      {avatarPhoto && (
+                        <AvatarImage
+                          src={avatarPhoto}
+                          alt={avatarName || 'Profile photo'}
+                          referrerPolicy="no-referrer"
+                          className="object-cover"
+                        />
+                      )}
+                      <AvatarFallback className="bg-primary text-[14px] font-semibold text-white select-none">
+                        {avatarInitials}
+                      </AvatarFallback>
+                    </Avatar>
                   </Row>
                   <Row label="Full name" htmlFor="settings-name">
                     <TextInput id="settings-name" value={pName} onChange={setPName} placeholder="Your full name" autoComplete="name" />

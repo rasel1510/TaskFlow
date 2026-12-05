@@ -263,10 +263,11 @@ export default function DraggableFlowAiButton({ onClick }: DraggableFlowAiButton
           : 'translate3d(calc(100vw - 136px), calc(100vh - 68px), 0)',
         willChange: 'transform',
       }}
+      // Keep the hit area fixed. Scaling this translated element also scales its viewport offset.
       className={`flowai-fab ${intro || isDragging ? 'flowai-awake' : ''} group fixed z-40 flex items-center justify-center rounded-full w-11 h-11 md:w-auto md:h-auto md:px-4 md:py-2.5 [isolation:isolate] select-none touch-none focus:outline-none ${
         isDragging
-          ? 'cursor-grabbing scale-105 shadow-[0_0_50px_0px_rgba(234,88,12,0.85)] transition-none'
-          : 'cursor-grab hover:scale-[1.03] active:scale-95 shadow-xl shadow-black/40 hover:shadow-[0_0_45px_-8px_rgba(234,88,12,0.65)] transition-transform duration-200 ease-out'
+          ? 'cursor-grabbing shadow-[0_0_50px_0px_rgba(234,88,12,0.85)] transition-none'
+          : 'cursor-grab shadow-xl shadow-black/40 hover:shadow-[0_0_45px_-8px_rgba(234,88,12,0.65)] motion-safe:transition-shadow motion-safe:duration-120 motion-safe:ease-out'
       }`}
     >
       <style>{`
