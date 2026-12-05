@@ -14,6 +14,8 @@ import { NextResponse } from 'next/server';
 import type Stripe from 'stripe';
 import { stripe, readEnv } from '@/lib/stripe';
 import {
+  billedCompanyFor,
+  companySubscriptions,
   fulfilCheckoutSession,
   invoiceSubscriptionId,
   recordStripeInvoice,
@@ -22,17 +24,6 @@ import {
 } from '@/lib/billing';
 
 const customerIdOf = (c: string | { id: string } | null | undefined) => (typeof c === 'string' ? c : c?.id ?? null);
-
-/** Who the subscription belongs to and which company it pays for (from its metadata). */
-async function subscriptionMeta(subscriptionId: string | null): Promise<{ userId: string | null; teamId: string | null }> {
-  if (!subscriptionId) return { userId: null, teamId: null };
-  try {
-    const sub = await stripe.subscriptions.retrieve(subscriptionId);
-    return { userId: sub.metadata?.userId || null, teamId: sub.metadata?.teamId || null };
-  } catch {
-    return { userId: null, teamId: null };
-  }
-}
 
 export async function POST(req: Request) {
   const webhookSecret = readEnv('STRIPE_WEBHOOK_SECRET');
@@ -70,13 +61,19 @@ export async function POST(req: Request) {
         const invoice = event.data.object as Stripe.Invoice;
         const subId = invoiceSubscriptionId(invoice);
         if (!subId) break; // not a subscription invoice
-        const meta = await subscriptionMeta(subId);
-        const user = await userForCustomer(customerIdOf(invoice.customer), meta.userId, meta.teamId);
+        const sub = await stripe.subscriptions.retrieve(subId);
+        const user = await userForCustomer(customerIdOf(invoice.customer), sub.metadata.userId, sub.metadata.teamId);
         if (!user) {
           console.warn(`[Stripe Webhook] ${event.type}: no FlowSync user for customer ${customerIdOf(invoice.customer)}`);
           break;
         }
-        await setWorkspacePlan(user, 'pro', { subscriptionStatus: 'active', stripeCustomerId: customerIdOf(invoice.customer) });
+        if (sub.status === 'active' || sub.status === 'trialing') {
+          await setWorkspacePlan(user, 'pro', {
+            subscriptionStatus: sub.cancel_at_period_end || sub.cancel_at ? 'canceling' : 'active',
+            stripeCustomerId: customerIdOf(invoice.customer),
+            onlyIfPro: true,
+          });
+        }
         await recordStripeInvoice(user.id, invoice);
         break;
       }
@@ -85,32 +82,46 @@ export async function POST(req: Request) {
         const invoice = event.data.object as Stripe.Invoice;
         const subId = invoiceSubscriptionId(invoice);
         if (!subId) break;
-        const meta = await subscriptionMeta(subId);
-        const user = await userForCustomer(customerIdOf(invoice.customer), meta.userId, meta.teamId);
-        if (user) await setWorkspacePlan(user, 'pro', { subscriptionStatus: 'past_due' });
+        const sub = await stripe.subscriptions.retrieve(subId);
+        const user = await userForCustomer(customerIdOf(invoice.customer), sub.metadata.userId, sub.metadata.teamId);
+        if (user && (sub.status === 'past_due' || sub.status === 'unpaid')) {
+          await setWorkspacePlan(user, 'pro', { subscriptionStatus: 'past_due', onlyIfPro: true });
+        }
         break;
       }
 
       case 'customer.subscription.updated': {
-        const sub = event.data.object as Stripe.Subscription;
+        const sub = await stripe.subscriptions.retrieve((event.data.object as Stripe.Subscription).id);
         const user = await userForCustomer(customerIdOf(sub.customer), sub.metadata?.userId, sub.metadata?.teamId);
         if (!user) break;
         if (sub.status === 'active' || sub.status === 'trialing') {
           await setWorkspacePlan(user, 'pro', {
             subscriptionStatus: sub.cancel_at_period_end || sub.cancel_at ? 'canceling' : 'active',
+            onlyIfPro: true,
           });
         } else if (sub.status === 'past_due' || sub.status === 'unpaid') {
-          await setWorkspacePlan(user, 'pro', { subscriptionStatus: 'past_due' });
+          await setWorkspacePlan(user, 'pro', { subscriptionStatus: 'past_due', onlyIfPro: true });
         }
         break;
       }
 
       case 'customer.subscription.deleted': {
         const sub = event.data.object as Stripe.Subscription;
-        const user = await userForCustomer(customerIdOf(sub.customer), sub.metadata?.userId, sub.metadata?.teamId);
+        const customerId = customerIdOf(sub.customer);
+        const user = await userForCustomer(customerId, sub.metadata?.userId, sub.metadata?.teamId);
         if (user) {
-          // Back to the free Basic plan — the workspace keeps working, just without Pro features
-          await setWorkspacePlan(user, 'basic', { subscriptionStatus: 'canceled' });
+          if (customerId && user.teamId) {
+            const canUseLegacy = await billedCompanyFor(user.id) === user.teamId;
+            let hasAnotherSubscription = false;
+            for await (const other of companySubscriptions(customerId, user.teamId, canUseLegacy)) {
+              if (other.id !== sub.id && ['active', 'trialing', 'past_due', 'unpaid'].includes(other.status)) {
+                hasAnotherSubscription = true;
+                break;
+              }
+            }
+            if (hasAnotherSubscription) break;
+          }
+          await setWorkspacePlan(user, 'basic', { subscriptionStatus: 'canceled', onlyIfPro: true });
           console.log(`[Stripe Webhook] Subscription ended for user ${user.id} → Basic`);
         }
         break;

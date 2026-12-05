@@ -135,6 +135,6 @@ export function useRecords<T extends Rec = Rec>(entity: string, filters: Record<
     [entity]
   );
 
-  return { items, setItems, loading, error, hasMore, loadMore, reload, create, update, remove };
+  return { items, setItems, loading: enabled && loading, error, hasMore, loadMore, reload, create, update, remove };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

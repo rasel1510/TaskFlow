@@ -93,45 +93,53 @@ type Plan = 'free' | 'basic' | 'pro';
 export async function setWorkspacePlan(
   user: { id: string; teamId: string | null },
   plan: Plan,
-  extra: { subscriptionStatus?: string; stripeCustomerId?: string | null } = {}
+  extra: { subscriptionStatus?: string; stripeCustomerId?: string | null; onlyIfPro?: boolean } = {}
 ): Promise<void> {
   const status = extra.subscriptionStatus ? { subscriptionStatus: extra.subscriptionStatus } : {};
   const team = user.teamId
     ? await prisma.team.findUnique({ where: { id: user.teamId }, select: { id: true, kind: true } })
     : null;
 
-  // The payer's own billing details
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      ...(extra.stripeCustomerId ? { stripeCustomerId: extra.stripeCustomerId } : {}),
-      ...(plan === 'pro' ? { failedPaymentAttempts: 0 } : {}),
-      ...(team?.kind === 'company' ? {} : { plan, pendingTeamPlan: plan, ...status }),
-    },
-  });
+  const payerData = {
+    ...(extra.stripeCustomerId ? { stripeCustomerId: extra.stripeCustomerId } : {}),
+    ...(plan === 'pro' ? { failedPaymentAttempts: 0 } : {}),
+  };
 
   if (team?.kind === 'company') {
-    await prisma.team.update({
-      where: { id: team.id },
-      data: { plan, ...status, ...(plan === 'pro' ? { billingUserId: user.id } : {}) },
+    await prisma.$transaction(async tx => {
+      const changed = await tx.team.updateMany({
+        where: { id: team.id, ...(extra.onlyIfPro ? { plan: 'pro', billingUserId: user.id } : {}) },
+        data: { plan, ...status, ...(plan === 'pro' ? { billingUserId: user.id } : {}) },
+      });
+      if (!changed.count) return;
+      await tx.user.updateMany({ where: { teamId: team.id }, data: { plan, ...status } });
+      if (Object.keys(payerData).length) {
+        await tx.user.update({ where: { id: user.id }, data: payerData });
+      }
     });
-    // Mirror on everyone who has this company open
-    await prisma.user.updateMany({ where: { teamId: team.id }, data: { plan, ...status } });
+    return;
   }
+
+  // A company may have been deleted while Stripe was processing the request.
+  if (user.teamId && !team) return;
+  await prisma.user.updateMany({
+    where: { id: user.id, ...(extra.onlyIfPro ? { pendingTeamPlan: 'pro' } : {}) },
+    data: { ...payerData, plan, pendingTeamPlan: plan, ...status },
+  });
 }
 
-/** The company a person pays for (newest first), used to apply Stripe renewals to the right team. */
+/** Resolve a tagged subscription's company, or the sole billed company for a legacy subscription. */
 export async function billedCompanyFor(userId: string, preferredTeamId?: string | null): Promise<string | null> {
   if (preferredTeamId) {
     const t = await prisma.team.findUnique({ where: { id: preferredTeamId }, select: { id: true, kind: true } });
-    if (t?.kind === 'company') return t.id;
+    return t?.kind === 'company' ? t.id : null;
   }
-  const billed = await prisma.team.findFirst({
+  const billed = await prisma.team.findMany({
     where: { billingUserId: userId, kind: 'company' },
-    orderBy: { createdAt: 'desc' },
+    take: 2,
     select: { id: true },
   });
-  return billed?.id ?? null;
+  return billed.length === 1 ? billed[0].id : null;
 }
 
 /* ─────────────────────────────── customers ─────────────────────────────── */
@@ -176,6 +184,23 @@ export async function ensureStripeCustomer(user: {
 export async function liveSubscriptions(customerId: string): Promise<Stripe.Subscription[]> {
   const subs = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 10 });
   return subs.data.filter(s => ['active', 'trialing', 'past_due'].includes(s.status));
+}
+
+export async function* companySubscriptions(
+  customerId: string,
+  companyId: string,
+  includeUntagged: boolean,
+) {
+  // Stripe's iterator advances through bounded pages, including older live subscriptions.
+  for await (const sub of stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 })) {
+    if (sub.status === 'canceled' || sub.status === 'incomplete_expired') continue;
+    if (sub.metadata.teamId) {
+      if (sub.metadata.teamId === companyId) yield sub;
+    } else if (includeUntagged && (sub.metadata.plan === 'pro' ||
+      sub.items.data.some(item => item.price.id === getProPriceId()))) {
+      yield sub;
+    }
+  }
 }
 
 /* ─────────────────────────────── checkout ─────────────────────────────── */
@@ -367,6 +392,10 @@ export async function fulfilCheckoutSession(
   }
   if (session.mode !== 'subscription' || session.status !== 'complete') return false;
   if (session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required') return false;
+  const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+  if (!subscriptionId) return false;
+  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+  if (subscription.status !== 'active' && subscription.status !== 'trialing') return false;
 
   const user = await prisma.user.findUnique({ where: { id: ownerId }, select: { id: true, teamId: true } });
   if (!user) return false;
@@ -374,7 +403,10 @@ export async function fulfilCheckoutSession(
   // Upgrade checkouts name their company; checkouts for a new team keep Pro pending until it exists
   const targetTeamId = session.metadata?.teamId || null;
   const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null;
-  await setWorkspacePlan({ id: user.id, teamId: targetTeamId }, 'pro', { subscriptionStatus: 'active', stripeCustomerId: customerId });
+  await setWorkspacePlan({ id: user.id, teamId: targetTeamId }, 'pro', {
+    subscriptionStatus: subscription.cancel_at_period_end || subscription.cancel_at ? 'canceling' : 'active',
+    stripeCustomerId: customerId,
+  });
 
   const invoiceId = typeof session.invoice === 'string' ? session.invoice : session.invoice?.id;
   if (invoiceId) await recordStripeInvoice(user.id, invoiceId);
@@ -396,7 +428,9 @@ export async function userForCustomer(
   }
   if (!user) return null;
   // teamId here is the company being billed (null → the plan waits for the team being created)
-  return { id: user.id, teamId: await billedCompanyFor(user.id, metadataTeamId) };
+  const teamId = await billedCompanyFor(user.id, metadataTeamId);
+  if (metadataTeamId && !teamId) return null;
+  return { id: user.id, teamId };
 }
 
 export { invoiceSubscriptionId };

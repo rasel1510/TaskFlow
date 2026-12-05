@@ -19,6 +19,8 @@ import { activeWorkspace, switchWorkspace } from '@/lib/workspaces';
 import { toCompanyRole } from '@/lib/companyRoles';
 import {
   appBaseUrl,
+  billedCompanyFor,
+  companySubscriptions,
   createProCheckout,
   ensureStripeCustomer,
   findPromotionCode,
@@ -56,6 +58,7 @@ export async function GET(req: Request) {
         email: true,
         plan: true,
         teamId: true,
+        team: { select: { kind: true, plan: true, subscriptionStatus: true } },
         billingCycle: true,
         subscriptionStatus: true,
         stripeCustomerId: true,
@@ -79,6 +82,7 @@ export async function GET(req: Request) {
         where: { id: user.id },
         select: {
           id: true, name: true, email: true, plan: true, teamId: true, billingCycle: true,
+          team: { select: { kind: true, plan: true, subscriptionStatus: true } },
           subscriptionStatus: true, stripeCustomerId: true, failedPaymentAttempts: true,
           hasCompletedOnboarding: true,
           invoices: { orderBy: { createdAt: 'desc' }, take: 20 },
@@ -88,13 +92,16 @@ export async function GET(req: Request) {
     }
 
     // Returning from Stripe Checkout: verify the session (must be this user's) and unlock Pro
-    if (sessionId && /^cs_[A-Za-z0-9_]+$/.test(sessionId) && user.plan !== 'pro') {
+    let checkoutVerified = false;
+    if (sessionId && /^cs_[A-Za-z0-9_]+$/.test(sessionId)) {
       try {
-        if (await fulfilCheckoutSession(sessionId, user.id)) {
+        checkoutVerified = await fulfilCheckoutSession(sessionId, user.id);
+        if (checkoutVerified) {
           const refreshed = await prisma.user.findUnique({
             where: { id: user.id },
             select: {
               id: true, name: true, email: true, plan: true, teamId: true, billingCycle: true,
+              team: { select: { kind: true, plan: true, subscriptionStatus: true } },
               subscriptionStatus: true, stripeCustomerId: true, failedPaymentAttempts: true,
               hasCompletedOnboarding: true,
               invoices: { orderBy: { createdAt: 'desc' }, take: 20 },
@@ -107,19 +114,19 @@ export async function GET(req: Request) {
       }
     }
 
-    const isPro = user.plan === 'pro';
+    const company = user.team?.kind === 'company' ? user.team : null;
+    const plan = company?.plan ?? user.plan;
+    const isPro = plan === 'pro';
 
-    // Free and Basic plan users do not have Stripe billing or invoices
-    const mappedInvoices = isPro
-      ? (user.invoices || [])
-          .filter(inv => inv.status === 'paid')
-          .map(inv => ({
-            ...inv,
-            customerName: (inv as any).customerName || user.name || user.email?.split('@')[0] || 'FlowSync Customer',
-            customerLocation: (inv as any).customerLocation || 'Global',
-            customerEmail: (inv as any).customerEmail || user.email,
-          }))
-      : [];
+    // Receipts describe past transactions and remain available after a downgrade.
+    const mappedInvoices = user.invoices
+      .filter(inv => inv.status === 'paid')
+      .map(inv => ({
+        ...inv,
+        customerName: inv.customerName || user.name || user.email?.split('@')[0] || 'FlowSync Customer',
+        customerLocation: inv.customerLocation || 'Global',
+        customerEmail: inv.customerEmail || user.email,
+      }));
 
     const latestInvoice = isPro && mappedInvoices.length > 0 ? mappedInvoices[0] : null;
 
@@ -129,30 +136,25 @@ export async function GET(req: Request) {
       ? { brand: cardInvoice.brand as string, last4: cardInvoice.last4 as string, expMonth: null, expYear: null }
       : null;
 
-    const hasPaid = hasActivePlan(user.plan);
+    const hasPaid = hasActivePlan(plan);
     // After Stripe Checkout: did *this* payment go through? ('paid' only when Pro is now active)
-    const checkout = sessionId ? (isPro ? 'paid' : 'not_paid') : undefined;
+    const checkout = sessionId ? (checkoutVerified && isPro ? 'paid' : 'not_paid') : undefined;
 
     // App access: paying users, members of a company whose account is paid (team invites), and
     // anyone who has been added to a project (project invites) — invited people never hit the paywall.
     const workspace = await activeWorkspace(user.teamId);
     let isProjectMember = false;
-    let teamCovered = false;
     if (!hasPaid && workspace?.kind === 'company') {
-      const [membershipCount, team] = await Promise.all([
-        prisma.projectMember.count({ where: { userId: user.id } }),
-        prisma.team.findUnique({ where: { id: workspace.id }, select: { plan: true } }),
-      ]);
+      const membershipCount = await prisma.projectMember.count({ where: { userId: user.id } });
       isProjectMember = membershipCount > 0;
-      teamCovered = hasActivePlan(team?.plan);
     }
     // A Personal workspace is always usable (read-only once its trial ends without free use)
-    const hasAccess = workspace?.kind === 'personal' || hasPaid || teamCovered || isProjectMember;
+    const hasAccess = workspace?.kind === 'personal' || hasPaid || isProjectMember;
 
     return NextResponse.json({
       success: true,
       data: {
-        plan: user.plan || 'free',
+        plan: plan || 'free',
         hasPaid,
         hasAccess,
         ...(checkout ? { checkout } : {}),
@@ -160,7 +162,7 @@ export async function GET(req: Request) {
         teamId: user.teamId,
         workspace,
         billingCycle: isPro ? (user.billingCycle || 'monthly') : 'free',
-        subscriptionStatus: user.subscriptionStatus || 'active',
+        subscriptionStatus: company?.subscriptionStatus ?? user.subscriptionStatus ?? 'active',
         failedPaymentAttempts: user.failedPaymentAttempts || 0,
         hasCompletedOnboarding: Boolean((user.hasCompletedOnboarding && user.teamId) || user.teamId),
         paymentMethod,
@@ -193,6 +195,7 @@ export async function POST(req: Request) {
 
     const user = await prisma.user.findFirst({
       where: session.user.id ? { id: session.user.id } : { email: session.user.email! },
+      select: { id: true, name: true, email: true, plan: true, teamId: true, role: true, stripeCustomerId: true },
     });
 
     if (!user) {
@@ -269,48 +272,47 @@ export async function POST(req: Request) {
     /* ── Downgrade Pro → Basic ────────────────────────────────────────────── */
     if (action === 'downgrade_to_basic') {
       try {
-        const openTeam = user.teamId
-          ? await prisma.team.findUnique({ where: { id: user.teamId }, select: { id: true, kind: true, billingUserId: true } })
-          : null;
+        if (!user.teamId || body.teamId !== user.teamId) {
+          return fail(409, 'The active workspace changed. Refresh Billing and try again.');
+        }
+        const openTeam = await prisma.team.findUnique({
+          where: { id: user.teamId },
+          select: { id: true, kind: true, plan: true, billingUserId: true },
+        });
+        if (openTeam?.kind !== 'company') return fail(400, 'Open a company workspace to change its plan.');
         // Only the company's Admin (or the person who pays for it) can change its plan
-        if (openTeam?.kind === 'company' && toCompanyRole(user.role) !== 'Admin' && openTeam.billingUserId !== user.id) {
+        if (toCompanyRole(user.role) !== 'Admin' && openTeam.billingUserId !== user.id) {
           return fail(403, 'Only a company Admin can change the plan.', { code: 'FORBIDDEN' });
         }
-        const subs = (user.stripeCustomerId ? await liveSubscriptions(user.stripeCustomerId) : []).filter(sub =>
-          !openTeam ? true : sub.metadata?.teamId ? sub.metadata.teamId === openTeam.id : openTeam.billingUserId === user.id
-        );
-        if (subs.length > 0) {
-          // Stop renewal; Pro stays until the end of the paid period, then the webhook moves to Basic
-          let periodEnd = 0;
-          for (const sub of subs) {
-            const updated = await stripe.subscriptions.update(sub.id, { cancel_at_period_end: true });
-            const raw = updated as unknown as {
-              current_period_end?: number;
-              items?: { data?: { current_period_end?: number }[] };
-            };
-            periodEnd = Math.max(periodEnd, raw.items?.data?.[0]?.current_period_end ?? raw.current_period_end ?? 0);
+        const payer = await prisma.user.findUnique({
+          where: { id: openTeam.billingUserId ?? user.id },
+          select: { id: true, stripeCustomerId: true, pendingTeamPlan: true },
+        });
+        if (openTeam.plan === 'pro' && openTeam.billingUserId && !payer?.stripeCustomerId) {
+          return fail(409, 'We couldn’t find the Stripe billing account for this workspace. Please contact support.');
+        }
+        if (openTeam.plan === 'pro' && payer?.stripeCustomerId) {
+          const ownsLegacySubscription = payer.pendingTeamPlan !== 'pro' &&
+            await billedCompanyFor(payer.id) === openTeam.id;
+          let foundOwnedSubscription = false;
+          let foundUntaggedSubscription = false;
+          for await (const sub of companySubscriptions(payer.stripeCustomerId, openTeam.id, Boolean(openTeam.billingUserId))) {
+            if (!sub.metadata.teamId && !ownsLegacySubscription) {
+              foundUntaggedSubscription = true;
+              continue;
+            }
+            foundOwnedSubscription = true;
+            await stripe.subscriptions.cancel(sub.id, { invoice_now: false, prorate: false });
           }
-          await setWorkspacePlan(user, 'pro', { subscriptionStatus: 'canceling' });
-          const until = periodEnd
-            ? new Date(periodEnd * 1000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-            : null;
-          return NextResponse.json({
-            success: true,
-            data: {
-              plan: 'pro',
-              subscriptionStatus: 'canceling',
-              cancelAt: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
-              message: until
-                ? `Your Pro plan won’t renew. You keep Pro until ${until}, then move to Basic.`
-                : 'Your Pro plan won’t renew and moves to Basic at the end of the billing period.',
-            },
-          });
+          if (foundUntaggedSubscription && !foundOwnedSubscription) {
+            return fail(409, 'We couldn’t identify the subscription for this workspace. Please contact support.');
+          }
         }
 
-        await setWorkspacePlan(user, 'basic', { subscriptionStatus: 'active' });
+        await setWorkspacePlan({ id: payer?.id ?? user.id, teamId: openTeam.id }, 'basic', { subscriptionStatus: 'canceled' });
         return NextResponse.json({
           success: true,
-          data: { plan: 'basic', subscriptionStatus: 'active', message: 'Your workspace is now on the Basic plan.' },
+          data: { teamId: openTeam.id, plan: 'basic', subscriptionStatus: 'canceled', message: 'Your workspace is now on the Basic plan.' },
         });
       } catch (err) {
         const e = toBillingError(err, 'Downgrade');

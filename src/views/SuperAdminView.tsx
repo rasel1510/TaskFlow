@@ -1,5 +1,6 @@
 'use client';
 
+import { SkeletonRegion, SkeletonRows, StatCardSkeleton } from '@/components/ui/Skeleton';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useToast } from '@/components/ui/Toast';
@@ -42,7 +43,7 @@ interface CompanyItem {
   isPlatformOwner: boolean;
   createdAt: string;
   updatedAt: string;
-  plan: 'free' | 'pro';
+  plan: 'free' | 'basic' | 'pro';
   status: 'active' | 'past_due' | 'suspended';
   membersCount: number;
   projectsCount: number;
@@ -126,7 +127,7 @@ export default function SuperAdminView() {
   const [inspectingCompany, setInspectingCompany] = useState<CompanyItem | null>(null);
   const [editingCompany, setEditingCompany] = useState<CompanyItem | null>(null);
   const [editCompanyName, setEditCompanyName] = useState('');
-  const [editCompanyPlan, setEditCompanyPlan] = useState<'free' | 'pro'>('free');
+  const [editCompanyPlan, setEditCompanyPlan] = useState<CompanyItem['plan']>('free');
   const [editCompanyStatus, setEditCompanyStatus] = useState<'active' | 'suspended'>('active');
   const [updatingCompany, setUpdatingCompany] = useState(false);
 
@@ -246,7 +247,7 @@ export default function SuperAdminView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: editCompanyName,
-          plan: editCompanyPlan,
+          ...(editCompanyPlan !== editingCompany.plan ? { plan: editCompanyPlan } : {}),
           status: editCompanyStatus,
         }),
       });
@@ -379,6 +380,14 @@ export default function SuperAdminView() {
 
       {/* Main Content Area */}
       <div className="max-w-7xl w-full mx-auto p-6 space-y-6 flex-1">
+        {loading && !metrics && companies.length === 0 && users.length === 0 && invoices.length === 0 ? (
+          <div className="space-y-6">
+            <SkeletonRegion label="Loading platform metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[0, 1, 2, 3].map(index => <StatCardSkeleton key={index} />)}
+            </SkeletonRegion>
+            <SkeletonRows label="Loading platform records" className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900" rowClassName="h-14" />
+          </div>
+        ) : <>
         {/* Metric Cards Row */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Total Companies */}
@@ -905,7 +914,8 @@ export default function SuperAdminView() {
             </div>
           </div>
         )}
-      </div>
+        </>}
+    </div>
 
       {/* ─── MODAL: INSPECT COMPANY ─── */}
       {inspectingCompany && (
@@ -1012,10 +1022,11 @@ export default function SuperAdminView() {
                 <label className="block text-neutral-500 mb-1 font-medium">Subscription Plan</label>
                 <select
                   value={editCompanyPlan}
-                  onChange={e => setEditCompanyPlan(e.target.value as any)}
+                  onChange={e => setEditCompanyPlan(e.target.value as CompanyItem['plan'])}
                   className="w-full px-3 py-2 border border-neutral-200 dark:border-neutral-800 rounded-xl outline-none focus:border-blue-600 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
                 >
                   <option value="free">Free Plan</option>
+                  {editingCompany.plan === 'basic' && <option value="basic">Basic Plan</option>}
                   <option value="pro">Pro Plan ($20/mo)</option>
                 </select>
               </div>

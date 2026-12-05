@@ -8,6 +8,7 @@
  * person works in. Admins change roles and remove people; Admins and Project Managers invite.
  */
 
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { Check, Copy, Eye, EyeOff, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react';
@@ -123,17 +124,18 @@ function ProjectList({ projects }: { projects?: ProjectRef[] }) {
 function TeamSkeleton() {
   return (
     <div className="flex-1 h-full overflow-y-auto bg-[#FCFCFD]">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-8 pb-24 animate-pulse">
-        <div className="h-6 w-24 rounded bg-[#EEEEF0]" />
-        <div className="mt-2 h-3.5 w-72 rounded bg-[#F3F4F6]" />
-        <div className="mt-7 h-9 w-full max-w-xl rounded-lg bg-[#F3F4F6]" />
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-8 pb-24">
+        <span role="status" className="sr-only">Loading team</span>
+        <Skeleton className="h-6 w-24 rounded" />
+        <Skeleton className="mt-2 h-3.5 w-72 rounded" />
+        <Skeleton className="mt-7 h-9 w-full max-w-xl rounded-lg" />
         <div className="mt-5 rounded-xl border border-[#E5E7EB] bg-white">
           {[0, 1, 2, 3, 4].map(i => (
             <div key={i} className="flex items-center gap-3 px-5 py-4 border-t border-[#F3F4F6] first:border-t-0">
-              <div className="w-8 h-8 rounded-full bg-[#F3F4F6]" />
+              <Skeleton className="w-8 h-8 rounded-full" />
               <div className="space-y-1.5">
-                <div className="h-3 w-32 rounded bg-[#F3F4F6]" />
-                <div className="h-2.5 w-44 rounded bg-[#F6F6F7]" />
+                <Skeleton className="h-3 w-32 rounded" />
+                <Skeleton className="h-2.5 w-44 rounded" />
               </div>
             </div>
           ))}

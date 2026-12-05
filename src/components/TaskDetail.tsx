@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonRegion, SkeletonRows } from '@/components/ui/Skeleton';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useTasks, type DBTask } from '@/context/TaskContext';
@@ -584,7 +585,7 @@ export default function TaskDetail({ taskId, onClose }: TaskDetailProps) {
           <div className="fixed inset-0 bg-black/20 z-40" onClick={onClose} />
           <div className="fixed inset-y-0 right-0 w-full sm:w-[520px] max-w-full bg-white sm:border-l border-[#E5E7EB] z-50 flex flex-col shadow-2xl pt-safe pb-safe animate-fadeIn">
             <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[#E5E7EB]">
-              <div className="h-5 w-48 bg-gray-200 animate-pulse rounded" />
+              <Skeleton className="h-5 w-48" />
               <button
                 type="button"
                 onClick={onClose}
@@ -596,13 +597,13 @@ export default function TaskDetail({ taskId, onClose }: TaskDetailProps) {
                 </svg>
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <SkeletonRegion label="Loading task details" className="flex flex-col gap-4 p-5">
               <div className="grid grid-cols-2 gap-4">
-                <div className="h-10 bg-gray-100 animate-pulse rounded" />
-                <div className="h-10 bg-gray-100 animate-pulse rounded" />
+                <Skeleton className="h-10" />
+                <Skeleton className="h-10" />
               </div>
-              <div className="h-24 bg-gray-100 animate-pulse rounded" />
-            </div>
+              <Skeleton className="h-24" />
+            </SkeletonRegion>
           </div>
         </>
       );
@@ -890,18 +891,18 @@ export default function TaskDetail({ taskId, onClose }: TaskDetailProps) {
             {/* Tab content */}
             {activeTab === 'comments' && (
               <div className="space-y-4">
-                {loadingComments ? (
-                  <div className="space-y-3 py-2">
-                    {[1, 2].map(i => (
-                      <div key={i} className="flex gap-3 animate-pulse">
-                        <div className="w-7 h-7 rounded-full bg-[#E5E7EB] shrink-0" />
-                        <div className="flex-1 space-y-1.5">
-                          <div className="w-24 h-3 bg-[#E5E7EB] rounded" />
-                          <div className="w-full h-3 bg-[#F3F4F6] rounded" />
+                {loadingComments && comments.length === 0 ? (
+                  <SkeletonRegion label="Loading comments" className="flex flex-col gap-3 py-2">
+                    {[0, 1].map(index => (
+                      <div key={index} className="flex gap-3">
+                        <Skeleton className="size-7 shrink-0 rounded-full" />
+                        <div className="flex-1 space-y-2">
+                          <Skeleton className="h-3 w-24" />
+                          <Skeleton className="h-3 w-3/4" />
                         </div>
                       </div>
                     ))}
-                  </div>
+                  </SkeletonRegion>
                 ) : comments.length === 0 ? (
                   <div className="text-center py-8">
                     <p className="text-[13px] text-[rgba(17,17,17,0.4)]">No comments yet.</p>
@@ -1070,14 +1071,7 @@ export default function TaskDetail({ taskId, onClose }: TaskDetailProps) {
             {activeTab === 'activity' && (
               <div className="space-y-1">
                 {loadingActivities && activities.length === 0 ? (
-                  <div className="divide-y divide-[#F1F3F5] py-1">
-                    {[1, 2, 3, 4].map(i => (
-                      <div key={i} className="flex items-center justify-between py-2.5 px-2 animate-pulse">
-                        <div className={`h-3 bg-[#F3F4F6] rounded ${i % 2 === 0 ? 'w-3/5' : 'w-4/5'}`} />
-                        <div className="w-12 h-2.5 bg-[#F3F4F6] rounded shrink-0 ml-4" />
-                      </div>
-                    ))}
-                  </div>
+                  <SkeletonRows label="Loading task activity" rowClassName="h-8" />
                 ) : activities.length === 0 ? (
                   <div className="text-center py-10 px-4">
                     <p className="text-[13px] font-medium text-[rgba(17,17,17,0.6)]">No activity recorded</p>

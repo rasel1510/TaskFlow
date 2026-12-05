@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { suiteApi, useRecords, type Rec } from '@/lib/suite/useRecords';
@@ -44,6 +45,7 @@ function PublicPage({ productId, kind, title, hint }: { productId: string; kind:
         <p className="text-[12.5px] font-medium">{title}</p>
         <p className="text-[11.5px] text-neutral-500">{state?.enabled && state.url ? <a href={state.url} target="_blank" rel="noopener noreferrer" className="text-[#2563EB] break-all">{state.url}</a> : hint}</p>
       </div>
+      {canPublish && !state && <Skeleton className="h-8 w-20 shrink-0" />}
       {canPublish && state && (
         state.enabled ? (
           <Button size="sm" variant="ghost" onClick={() => suiteApi(`/api/suite/share?kind=${kind}&targetId=${productId}`, { method: 'DELETE' }).then(() => setState({ enabled: false })).catch(e => toast.error((e as Error).message))}>Unpublish</Button>
@@ -57,7 +59,7 @@ function PublicPage({ productId, kind, title, hint }: { productId: string; kind:
 
 function Components({ productId }: { productId: string }) {
   const toast = useToast();
-  const { items, create, update, remove } = useRecords<Rec>('components', { productId });
+  const { items, loading, create, update, remove } = useRecords<Rec>('components', { productId });
   const [editing, setEditing] = useState<Rec | 'new' | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
 
@@ -94,6 +96,8 @@ function Components({ productId }: { productId: string }) {
             </div>
           </div>
         </div>
+      ) : loading && items.length === 0 ? (
+        <SkeletonRows label="Loading product components" rows={3} />
       ) : items.length === 0 ? (
         <p className="text-[12.5px] text-neutral-500">No components yet — add the web app, API, mobile app… that make up this product.</p>
       ) : (

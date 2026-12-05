@@ -71,7 +71,7 @@ export async function GET() {
         null;
 
       // Determine company plan tier
-      const plan = team.plan === 'pro' ? 'pro' : 'free';
+      const plan = team.plan === 'pro' || team.plan === 'basic' ? team.plan : 'free';
 
       // Determine company subscription status
       const isSuspended = team.subscriptionStatus === 'suspended';

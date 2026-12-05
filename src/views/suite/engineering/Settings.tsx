@@ -4,6 +4,7 @@
  * Engineering → Settings: connections (GitHub, Vercel, Slack, Microsoft Teams, Discord) and
  * company automations. Connecting and disconnecting is for company Admins only.
  */
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { suiteApi } from '@/lib/suite/useRecords';
@@ -50,7 +51,13 @@ export default function EngineeringSettings() {
   const [busy, setBusy] = useState(false);
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
 
-  const load = useCallback(() => suiteApi('/api/suite/integrations').then(setData).catch(() => {}), []);
+  const [loadError, setLoadError] = useState(false);
+  const load = useCallback(() => suiteApi('/api/suite/integrations')
+    .then(result => {
+      setData(result);
+      setLoadError(false);
+    })
+    .catch(() => setLoadError(true)), []);
   useEffect(() => {
     void load();
   }, [load]);
@@ -103,7 +110,17 @@ export default function EngineeringSettings() {
     }
   };
 
-  const canManage = Boolean(data?.canManage);
+  if (!data) {
+    return loadError ? (
+      <div className="max-w-3xl">
+        <SectionHeader title="Connections" />
+        <p role="alert" className="text-sm text-red-700">Couldn’t load connections.</p>
+        <Button onClick={load}>Retry</Button>
+      </div>
+    ) : <SkeletonRows label="Loading connections" rows={3} className="max-w-3xl" rowClassName="h-16" />;
+  }
+
+  const canManage = data.canManage;
 
   return (
     <div className="space-y-8 max-w-3xl">

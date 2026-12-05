@@ -5,6 +5,7 @@
  * suite screen: page header with tabs, buttons, badges, a side drawer for forms, fields, a table,
  * stats and empty states. Neutral colours, one accent (#2563EB), 150 ms ease-out transitions.
  */
+import { Skeleton as Placeholder, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useEffect, useState } from 'react';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -247,12 +248,13 @@ export function Drawer({
 
 /* ── Data display ─────────────────────────────────────────────────────────────────────────── */
 
-export function Table({ head, children, empty }: { head: string[]; children: React.ReactNode; empty?: React.ReactNode }) {
+export function Table({ head, children, empty, loading = false }: { head: string[]; children: React.ReactNode; empty?: React.ReactNode; loading?: boolean }) {
   const rows = React.Children.count(children);
   return (
     <div className="border border-[#E5E7EB] rounded-xl overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-[13px]">
+        {loading && <span role="status" className="sr-only">Loading records</span>}
+        <table className="w-full text-[13px]" aria-busy={loading}>
           <thead>
             <tr className="bg-neutral-50/80 border-b border-[#E5E7EB]">
               {head.map(h => (
@@ -262,10 +264,20 @@ export function Table({ head, children, empty }: { head: string[]; children: Rea
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F1F1F1]">{children}</tbody>
+          <tbody className="divide-y divide-[#F1F1F1]">
+            {loading ? [0, 1, 2, 3].map(index => (
+              <tr key={index} aria-hidden="true">
+                {head.map((column, col) => (
+                  <td key={column} className="h-10 px-3">
+                    <Placeholder className={col === 0 ? 'h-3 w-28' : 'h-3 w-14'} />
+                  </td>
+                ))}
+              </tr>
+            )) : children}
+          </tbody>
         </table>
       </div>
-      {rows === 0 && empty}
+      {!loading && rows === 0 && empty}
     </div>
   );
 }
@@ -326,13 +338,7 @@ export function Person({ name }: { name: string }) {
 }
 
 export function Skeleton({ rows = 4 }: { rows?: number }) {
-  return (
-    <div className="space-y-2" aria-hidden="true">
-      {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="h-10 rounded-lg bg-neutral-100/70" />
-      ))}
-    </div>
-  );
+  return <SkeletonRows label="Loading records" rows={rows} />;
 }
 
 export function ProgressBar({ value, tone = 'blue' }: { value: number; tone?: 'blue' | 'green' | 'amber' }) {

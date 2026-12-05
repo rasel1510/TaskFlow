@@ -1,5 +1,6 @@
 'use client';
 
+import { FormSkeleton } from '@/components/ui/Skeleton';
 import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -343,13 +344,7 @@ function LoginForm() {
 export default function LoginPage() {
   return (
     <div className="min-h-screen w-full flex flex-col items-center justify-center bg-white px-4 py-8 relative selection:bg-blue-50 selection:text-[#2563EB]">
-      <Suspense
-        fallback={
-          <div className="flex items-center justify-center p-12">
-            <Loader2 className="w-8 h-8 animate-spin text-[#2563EB]" />
-          </div>
-        }
-      >
+      <Suspense fallback={<FormSkeleton label="Loading sign-in" fields={3} className="max-w-[420px] sm:p-8" />}>
         <LoginForm />
       </Suspense>
     </div>

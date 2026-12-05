@@ -1,5 +1,6 @@
 'use client';
 
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { useRecords, suiteApi, type Rec } from '@/lib/suite/useRecords';
@@ -191,6 +192,7 @@ export default function Sprints({ onOpenTask }: { onOpenTask?: (id: string) => v
                       <span className="text-[11px] text-neutral-400 tabular-nums">{list.length}</span>
                     </div>
                     <div className="space-y-1.5">
+                      {board.loading && board.items.length === 0 && <SkeletonRows label="Loading sprint work" rows={2} rowClassName="h-14" />}
                       {list.map(it => (
                         <button
                           key={it.id}

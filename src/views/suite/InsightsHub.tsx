@@ -220,6 +220,7 @@ export default function InsightsHub() {
   const [tab, setTab] = useState('');
   const current = tabs.find(t => t.id === tab)?.id ?? tabs[0]?.id;
 
+  if (suite?.loadError) return <PageShell title="Insights"><Empty title="Couldn’t load workspace tools" /></PageShell>;
   if (suite && !suite.enabled) return <PageShell title="Insights"><Empty title="Not available" /></PageShell>;
   return (
     <PageShell title="Insights" subtitle={suite?.teamName} tabs={tabs} tab={current} onTab={setTab}>

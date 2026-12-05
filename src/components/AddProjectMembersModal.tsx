@@ -15,6 +15,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Search, X } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useToast } from '@/components/ui/Toast';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { SelectMenu, type SelectOption } from '@/components/ui/Pickers';
 import InviteByEmail, { Chevron } from '@/components/project/InviteByEmail';
 import { toCompanyRole, type CompanyRole } from '@/lib/companyRoles';
@@ -228,12 +229,12 @@ export default function AddProjectMembersModal({
               <ul className="mt-2" aria-hidden="true">
                 {[0, 1, 2].map(i => (
                   <li key={i} className="flex items-center gap-3 h-12">
-                    <span className="w-4 h-4 rounded bg-[#F3F4F6]" />
-                    <span className="w-8 h-8 rounded-full bg-[#F3F4F6]" />
-                    <span className="flex-1 space-y-1.5">
-                      <span className="block h-2.5 w-32 rounded bg-[#F3F4F6]" />
-                      <span className="block h-2 w-44 rounded bg-[#F5F5F5]" />
-                    </span>
+                    <Skeleton className="size-4 shrink-0 rounded" />
+                    <Skeleton className="size-8 shrink-0 rounded-full" />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <Skeleton className="h-2.5 w-32 max-w-full rounded" />
+                      <Skeleton className="h-2 w-44 max-w-full rounded" />
+                    </div>
                   </li>
                 ))}
               </ul>

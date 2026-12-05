@@ -24,6 +24,7 @@ export interface SuiteMember {
 export interface SuiteContextData {
   enabled: boolean;
   canEnable: boolean;
+  loadError?: boolean;
   teamId?: string;
   teamName?: string;
   me?: { id: string; role: string; department: Department; jobTitle: string; isAdmin: boolean; isManager: boolean };
@@ -39,7 +40,7 @@ let inflight: Promise<SuiteContextData | null> | null = null;
 const listeners = new Set<(d: SuiteContextData | null) => void>();
 
 async function load(force = false): Promise<SuiteContextData | null> {
-  if (!force && cache) return cache;
+  if (!force && cache && !cache.loadError) return cache;
   if (inflight) return inflight;
   inflight = fetch('/api/suite/context', { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : null))
@@ -48,7 +49,12 @@ async function load(force = false): Promise<SuiteContextData | null> {
       listeners.forEach(fn => fn(cache));
       return cache;
     })
-    .catch(() => cache)
+    .catch(() => {
+      if (cache) return cache;
+      cache = { enabled: false, canEnable: false, loadError: true };
+      listeners.forEach(fn => fn(cache));
+      return cache;
+    })
     .finally(() => {
       inflight = null;
     });

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   CreditCard,
@@ -16,6 +17,7 @@ import InvoiceModal, { InvoiceData } from '@/components/onboarding/InvoiceModal'
 import ManagePlanModal from '@/components/billing/ManagePlanModal';
 import { useToast } from '@/components/ui/Toast';
 import { useWorkspaces } from '@/lib/useWorkspaces';
+import { invalidateShared } from '@/lib/sharedFetch';
 
 interface BillingData {
   plan: string;
@@ -29,13 +31,13 @@ interface BillingData {
     last4: string;
     expMonth: number | null;
     expYear: number | null;
-  };
+  } | null;
   invoices: InvoiceData[];
 }
 
 export default function BillingView() {
   const workspace = useWorkspaces().current;
-  const { data: session } = useSession();
+  const { data: session, update: updateSession } = useSession();
   const toast = useToast();
   const [billing, setBilling] = useState<BillingData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -44,21 +46,23 @@ export default function BillingView() {
   const [modalOpen, setModalOpen] = useState(false);
   const [managePlanOpen, setManagePlanOpen] = useState(false);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const billingRequest = useRef(0);
 
   const fetchBilling = async () => {
+    const request = ++billingRequest.current;
     setLoading(true);
     try {
-      const res = await fetch('/api/billing');
+      const res = await fetch('/api/billing', { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
-        if (json.success && json.data) {
+        if (request === billingRequest.current && json.success && json.data) {
           setBilling(json.data);
         }
       }
     } catch (err) {
       console.warn('Failed to fetch billing data:', err);
     } finally {
-      setLoading(false);
+      if (request === billingRequest.current) setLoading(false);
     }
   };
 
@@ -81,7 +85,7 @@ export default function BillingView() {
         fetch(`/api/billing?session_id=${encodeURIComponent(sessionId)}`)
           .then(res => res.json())
           .then(data => {
-            if (data.success) {
+            if (data.success && data.data?.checkout === 'paid') {
               setSuccessBanner('🎉 You are upgraded to pro plan!');
               toast.success('You are upgraded to pro plan', { title: 'Payment Successful' });
 
@@ -108,6 +112,7 @@ export default function BillingView() {
           });
       }
     }
+    return () => { billingRequest.current++; };
   }, []);
 
   const handleViewInvoice = (inv: InvoiceData) => {
@@ -122,6 +127,7 @@ export default function BillingView() {
   );
 
   const isPro = billing?.plan === 'pro';
+  const initialLoading = loading && !billing;
 
   // Personal workspace: nothing to bill — show its plan status and the way to create a team
   if (workspace?.kind === 'personal') {
@@ -211,11 +217,34 @@ export default function BillingView() {
           </div>
         )}
 
-        {/* ─── 3 Top Stats Cards (Mobbin UI Architecture) ─── */}
+        {initialLoading ? (
+          <SkeletonRegion label="Loading billing summary" className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-3">
+            {['Active Plan', 'Payment Gateway', 'Billing History'].map((label, index) => (
+              <div key={label} className="min-h-[132px] space-y-4 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{label}</span>
+                {index === 1 ? (
+                  <div className="flex h-10 items-center gap-3">
+                    <Skeleton className="size-10 rounded-lg" />
+                    <div className="space-y-2">
+                      <Skeleton className="h-3.5 w-28" />
+                      <Skeleton className="h-3 w-14" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Skeleton className="h-6 w-28" />
+                    <Skeleton className="h-3 w-4/5" />
+                  </div>
+                )}
+              </div>
+            ))}
+          </SkeletonRegion>
+        ) : (
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           
           {/* Card 1: Subscription Tier */}
-          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
+          <div className="min-h-[132px] rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Active Plan
@@ -240,7 +269,7 @@ export default function BillingView() {
           </div>
 
           {/* Card 2: Payment Method (Stripe) */}
-          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
+          <div className="min-h-[132px] rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Payment Gateway
@@ -282,7 +311,7 @@ export default function BillingView() {
           </div>
 
           {/* Card 3: Total Invoices & Spend */}
-          <div className="rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
+          <div className="min-h-[132px] rounded-xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-150 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Billing History
@@ -301,19 +330,16 @@ export default function BillingView() {
 
         </div>
 
+        )}
+
         {/* ─── Stripe Transactions & Invoices Table (Mobbin UI Style) ─── */}
         <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
           
           {/* Table Top Bar */}
           <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white tracking-tight">
-                Stripe Invoices & Receipts
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Download tax compliant PDF invoices and review real-time Stripe payment logs.
-              </p>
-            </div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white tracking-tight">
+              Stripe Invoices & Receipts
+            </h2>
 
             {/* Search box */}
             <div className="relative w-full sm:w-72">
@@ -337,12 +363,7 @@ export default function BillingView() {
           </div>
 
           {/* Invoices Content */}
-          {loading ? (
-            <div className="p-12 text-center text-xs text-slate-500 dark:text-slate-400 flex flex-col items-center justify-center gap-2">
-              <RefreshCw size={18} className="animate-spin text-blue-600" />
-              <span>Loading billing history...</span>
-            </div>
-          ) : filteredInvoices.length === 0 ? (
+          {!initialLoading && filteredInvoices.length === 0 ? (
             <div className="p-12 text-center text-xs text-slate-500 dark:text-slate-400 flex flex-col items-center justify-center gap-2">
               <FileText size={26} className="text-slate-300 dark:text-slate-600" />
               <span className="font-semibold text-slate-700 dark:text-slate-300 text-sm">No Invoices Found</span>
@@ -356,7 +377,8 @@ export default function BillingView() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              {initialLoading && <span role="status" className="sr-only">Loading invoices</span>}
+              <table className="w-full text-left text-xs" aria-busy={initialLoading}>
                 <thead className="bg-slate-50/75 dark:bg-slate-950/75 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
                   <tr>
                     <th className="py-3 px-5">Invoice</th>
@@ -369,7 +391,13 @@ export default function BillingView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 font-medium">
-                  {filteredInvoices.map((inv, idx) => (
+                  {initialLoading ? [0, 1, 2].map(row => (
+                    <tr key={row} aria-hidden="true">
+                      {['w-20', 'w-16', 'w-16', 'w-14', 'w-24', 'w-12', 'ml-auto w-20'].map((width, column) => (
+                        <td key={column} className="h-14 px-5"><Skeleton className={`h-4 ${width}`} /></td>
+                      ))}
+                    </tr>
+                  )) : filteredInvoices.map((inv, idx) => (
                     <tr key={inv.invoiceNumber || idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
                       
                       {/* Invoice Number */}
@@ -448,23 +476,21 @@ export default function BillingView() {
         />
 
         {/* ─── Mobbin-Inspired Manage Plan & Subscription Modal ─── */}
-        <ManagePlanModal
-          open={managePlanOpen}
+        {managePlanOpen && billing && <ManagePlanModal
+          open
           onClose={() => setManagePlanOpen(false)}
-          currentPlan={billing?.plan || 'free'}
-          billingCycle={billing?.billingCycle}
-          paymentMethod={billing?.paymentMethod}
-          onSuccess={newPlan => {
-            fetchBilling();
-            if (newPlan === 'pro') {
-              setSuccessBanner('🎉 You are upgraded to pro plan!');
-              toast.success('You are upgraded to pro plan', { title: 'Payment Successful' });
-            } else {
-              setSuccessBanner('Workspace plan updated to Basic.');
-              toast.info('Workspace plan updated to Basic.');
-            }
+          currentPlan={billing.plan}
+          teamId={billing.teamId}
+          onDowngraded={teamId => {
+            setBilling(current => current?.teamId === teamId
+              ? { ...current, plan: 'basic', billingCycle: 'free', subscriptionStatus: 'canceled', paymentMethod: null }
+              : current);
+            invalidateShared('/api/billing');
+            void updateSession({ refreshWorkspace: true }).catch(() => {});
+            void fetchBilling();
+            setSuccessBanner('Workspace plan updated to Basic.');
           }}
-        />
+        />}
 
       </div>
     </div>

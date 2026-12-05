@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react';
 import { healthColors, type ProjectHealth, type User } from '../data/mockData';
 import CreateProjectModal from '@/components/CreateProjectModal';
 import AddProjectMembersModal from '@/components/AddProjectMembersModal';
-import { ProjectCardSkeleton } from '@/components/ui/Skeleton';
+import { ProjectCardSkeleton, Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { useToast } from '@/components/ui/Toast';
 import { UserPlus } from 'lucide-react';
@@ -321,13 +321,13 @@ export default function Projects({ onViewChange, onSelectProject }: ProjectsProp
           ) : (
             <div className="border border-[#E5E7EB] rounded-xl overflow-hidden bg-white divide-y divide-[#F3F4F6]">
               {[1, 2, 3, 4].map(i => (
-                <div key={i} className="p-4 flex items-center gap-4 animate-pulse">
-                  <div className="w-8 h-8 rounded-lg bg-[#E5E7EB]" />
+                <div key={i} className="p-4 flex items-center gap-4">
+                  <Skeleton className="size-8 shrink-0 rounded-lg" />
                   <div className="flex-1 space-y-1">
-                    <div className="w-32 h-4 bg-[#E5E7EB] rounded" />
-                    <div className="w-48 h-3 bg-[#F3F4F6] rounded" />
+                    <Skeleton className="h-4 w-32 rounded" />
+                    <Skeleton className="h-3 w-48 rounded" />
                   </div>
-                  <div className="w-20 h-4 bg-[#E5E7EB] rounded" />
+                  <Skeleton className="h-4 w-20 rounded" />
                 </div>
               ))}
             </div>

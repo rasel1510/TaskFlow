@@ -18,6 +18,7 @@
  *   - Zero unmounted setState warnings (AbortController cleanup)
  */
 
+import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
 import { invalidateShared, sharedFetchJson } from '@/lib/sharedFetch';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
@@ -333,14 +334,14 @@ const roleLabel = (role?: string) =>
 
 export default function Settings() {
   const [section, setSection] = useState<Section>('profile');
-  const { data: session, update: updateSession } = useSession();
+  const { data: session, status: sessionStatus, update: updateSession } = useSession();
   const toast = useToast();
   const userId = (session?.user as { id?: string })?.id ?? '';
 
   /* ─────────── 3.1 Profile state ─────────── */
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
-  const [profileFetching, setProfileFetching] = useState(false);
+  const [profileFetching, setProfileFetching] = useState(true);
 
   const [pName, setPName] = useState('');
   const [secName, setSecName] = useState('');
@@ -524,7 +525,7 @@ export default function Settings() {
   }
 
   const [members, setMembers] = useState<MemberRow[]>([]);
-  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersLoading, setMembersLoading] = useState(true);
   const [teamName, setTeamName] = useState<string>('Your Workspace');
   const [invites, setInvites] = useState<PendingInvite[]>([]);
 
@@ -726,10 +727,20 @@ export default function Settings() {
           <div className="max-w-3xl">
             <SectionHeader title="Profile" />
 
-            {profileFetching && !profile ? (
-              <div className="flex items-center gap-2 text-[13px] text-[rgba(17,17,17,0.45)] py-6">
-                <Spinner size={14} /> Loading profile…
-              </div>
+            {(sessionStatus === 'loading' || (userId && profileFetching)) && !profile ? (
+              <SkeletonRegion label="Loading profile" className="flex flex-col gap-5">
+                <Panel title="Personal information">
+                  <Row label="Avatar"><Skeleton className="size-10 rounded-full" /></Row>
+                  <Row label="Full name"><Skeleton className="h-9 w-full" /></Row>
+                  <Row label="Email"><Skeleton className="h-9 w-full" /></Row>
+                  <Row label="Role"><Skeleton className="h-4 w-20 md:mt-2" /></Row>
+                </Panel>
+                <Panel title="Skills">
+                  <div className="flex flex-wrap gap-2">
+                    {[0, 1, 2, 3].map(index => <Skeleton key={index} className="h-8 w-24 rounded-full" />)}
+                  </div>
+                </Panel>
+              </SkeletonRegion>
             ) : (
               <div className="space-y-5">
                 <Panel title="Personal information">
@@ -926,15 +937,23 @@ export default function Settings() {
             <SectionHeader title="General" description="Details of the workspace you belong to." />
             <Panel title="Workspace">
               <Row label="Name">
-                <p className="md:pt-2 text-[13.5px] text-[#111111]">{membersLoading && teamName === 'Your Workspace' ? '…' : teamName}</p>
+                {membersLoading && teamName === 'Your Workspace' ? (
+                  <Skeleton className="mt-2 h-4 w-32" />
+                ) : (
+                  <p className="md:pt-2 text-[13.5px] text-[#111111]">{teamName}</p>
+                )}
               </Row>
               <Row label="Members">
-                <p className="md:pt-2 text-[13.5px] text-[#111111]">
-                  {membersLoading && members.length === 0 ? '…' : `${members.length} ${members.length === 1 ? 'member' : 'members'}`}
-                  {invites.length > 0 && (
-                    <span className="text-[rgba(17,17,17,0.5)]"> · {invites.length} pending</span>
-                  )}
-                </p>
+                {membersLoading && members.length === 0 ? (
+                  <Skeleton className="mt-2 h-4 w-24" />
+                ) : (
+                  <p className="md:pt-2 text-[13.5px] text-[#111111]">
+                    {members.length} {members.length === 1 ? 'member' : 'members'}
+                    {invites.length > 0 && (
+                      <span className="text-[rgba(17,17,17,0.5)]"> · {invites.length} pending</span>
+                    )}
+                  </p>
+                )}
               </Row>
               <Row label="Your role">
                 <p className="md:pt-2 text-[13.5px] text-[#111111]">{roleLabel(effectiveUserRole)}</p>

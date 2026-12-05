@@ -98,7 +98,7 @@ export function useWork(filters: Record<string, string | undefined>, enabled = t
     }
   }, []);
 
-  return { items, setItems, loading, reload, patch };
+  return { items, setItems, loading: enabled && loading, reload, patch };
 }
 
 export function PrChips({ code }: { code?: CodeRef[] }) {

@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton, SkeletonRegion } from '@/components/ui/Skeleton';
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { healthColors, type ProjectHealth } from '../data/mockData';
@@ -151,7 +152,7 @@ export default function Reports() {
         }
       })
       .catch(err => { if (err.name !== 'AbortError') console.error('[Reports] Error loading report data:', err); })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [session?.user, liveTick]);
 
@@ -219,17 +220,21 @@ export default function Reports() {
 
         {/* Loading Skeleton */}
         {loading ? (
-          <div className="space-y-6">
+          <SkeletonRegion label="Loading reports" className="flex flex-col gap-6">
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
               {[1, 2, 3, 4, 5, 6].map(i => (
-                <div key={i} className="bg-white border border-[#E5E7EB] rounded-xl p-4 h-24 animate-pulse" />
+                <div key={i} className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <Skeleton className="h-3 w-14" />
+                  <Skeleton className="h-6 w-10" />
+                  <Skeleton className="h-1 w-3/4" />
+                </div>
               ))}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <div className="md:col-span-2 bg-white border border-[#E5E7EB] rounded-xl p-5 h-64 animate-pulse" />
-              <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 h-64 animate-pulse" />
+              <Skeleton className="h-64 rounded-xl md:col-span-2" />
+              <Skeleton className="h-64 rounded-xl" />
             </div>
-          </div>
+          </SkeletonRegion>
         ) : (
           <>
             {/* KPI Row */}

@@ -20,7 +20,6 @@ import {
   Row,
   SearchInput,
   Select,
-  Skeleton,
   Table,
   Textarea,
   toDateInput,
@@ -256,14 +255,12 @@ export function RecordsTab<T extends Rec>(props: RecordsTabProps<T>) {
         </div>
       </div>
 
-      {props.header?.(items)}
+      {(!loading || items.length > 0) && props.header?.(items)}
 
-      {loading ? (
-        <Skeleton />
-      ) : error ? (
+      {error && items.length === 0 && !loading ? (
         <Empty title="Couldn’t load" hint={error} />
       ) : (
-        <Table head={props.columns.map(c => c.head)} empty={<Empty title={props.empty.title} hint={props.empty.hint} />}>
+        <Table loading={loading && items.length === 0} head={props.columns.map(c => c.head)} empty={<Empty title={props.empty.title} hint={props.empty.hint} />}>
           {items.map(rec => (
             <Row key={rec.id} onClick={() => openEdit(rec)}>
               {props.columns.map(c => (

@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton, SkeletonRegion, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useTasks, type DBTask } from '@/context/TaskContext';
 import { statusColors, priorityColors, type Status, type Priority } from '@/data/mockData';
@@ -116,6 +117,7 @@ const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function TimelineView({ onTaskClick, onCreateTask }: TimelineViewProps) {
   const { tasks, isLoading } = useTasks();
+  const loadingTasks = isLoading && tasks.length === 0;
 
   // Navigation & View state
   const [baseDate, setBaseDate] = useState<Date>(() => startOfDay(new Date()));
@@ -569,14 +571,15 @@ export default function TimelineView({ onTaskClick, onCreateTask }: TimelineView
           <div className="h-[60px] border-b border-[#E5E7EB] bg-white px-4 flex items-center justify-between text-[11px] font-bold text-[#6B7280] uppercase tracking-wider shrink-0">
             <span>Tasks & Milestones</span>
             <span className="font-mono text-[10px] text-[#9CA3AF] lowercase">
-              {scheduledTasks.length} items
+              {loadingTasks ? <Skeleton className="h-3 w-10" /> : <>{scheduledTasks.length} items</>}
             </span>
           </div>
 
 
           {/* Tasks List aligned row-for-row with Timeline Grid */}
           <div className="flex-1 overflow-y-auto divide-y divide-[#F1F3F5]">
-            {groupedData.map(group => {
+            {loadingTasks && <SkeletonRows label="Loading timeline tasks" rows={6} className="gap-0" rowClassName="mx-4 my-3 h-3 w-2/3" />}
+            {!loadingTasks && groupedData.map(group => {
               const isCollapsed = collapsedGroups.has(group.id);
               return (
                 <div key={group.id} className="bg-white">
@@ -665,7 +668,7 @@ export default function TimelineView({ onTaskClick, onCreateTask }: TimelineView
               );
             })}
 
-            {scheduledTasks.length === 0 && (
+            {!loadingTasks && scheduledTasks.length === 0 && (
               <div className="p-8 text-center space-y-2">
                 <Clock className="w-8 h-8 text-[#9CA3AF] mx-auto stroke-[1.5]" />
                 <p className="text-[12px] font-medium text-[#374151]">No scheduled tasks</p>
@@ -754,7 +757,16 @@ export default function TimelineView({ onTaskClick, onCreateTask }: TimelineView
               )}
 
               {/* Render Rows mirroring the left-side items */}
-              {groupedData.map(group => {
+              {loadingTasks && (
+                <SkeletonRegion label="Loading Gantt chart" className="w-[min(720px,100vw)]">
+                  {['ml-[6%] w-1/4', 'ml-[18%] w-1/3', 'ml-[12%] w-1/5', 'ml-[30%] w-1/3', 'ml-[42%] w-1/4', 'ml-[48%] w-1/5'].map(track => (
+                    <div key={track} className="flex h-9 items-center border-b border-slate-100">
+                      <Skeleton className={`h-3 rounded-full ${track}`} />
+                    </div>
+                  ))}
+                </SkeletonRegion>
+              )}
+              {!loadingTasks && groupedData.map(group => {
                 const isCollapsed = collapsedGroups.has(group.id);
 
                 return (

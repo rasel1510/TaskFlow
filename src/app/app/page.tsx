@@ -33,12 +33,12 @@ import { useLiveSyncEngine } from '@/lib/liveSync';
 import dynamic from 'next/dynamic';
 
 // Software Company suite screens — loaded only when opened (other companies never download them)
-const suiteLoading = () => <div className="flex-1 p-6"><div className="h-6 w-40 rounded bg-neutral-100" /></div>;
-const EngineeringHub = dynamic(() => import('@/views/suite/EngineeringHub'), { loading: suiteLoading });
-const SalesHub = dynamic(() => import('@/views/suite/SalesHub'), { loading: suiteLoading });
-const MarketingHub = dynamic(() => import('@/views/suite/MarketingHub'), { loading: suiteLoading });
-const CustomersHub = dynamic(() => import('@/views/suite/CustomersHub'), { loading: suiteLoading });
-const InsightsHub = dynamic(() => import('@/views/suite/InsightsHub'), { loading: suiteLoading });
+import { DashboardSkeleton, ModuleSkeleton } from '@/components/dashboard-skeleton';
+const EngineeringHub = dynamic(() => import('@/views/suite/EngineeringHub'), { loading: ModuleSkeleton });
+const SalesHub = dynamic(() => import('@/views/suite/SalesHub'), { loading: ModuleSkeleton });
+const MarketingHub = dynamic(() => import('@/views/suite/MarketingHub'), { loading: ModuleSkeleton });
+const CustomersHub = dynamic(() => import('@/views/suite/CustomersHub'), { loading: ModuleSkeleton });
+const InsightsHub = dynamic(() => import('@/views/suite/InsightsHub'), { loading: ModuleSkeleton });
 
 type View =
   | 'dashboard'
@@ -226,40 +226,7 @@ function AppContent() {
   }, []);
 
   if (status === 'loading' || status === 'unauthenticated' || isVerifying) {
-    return (
-      <div className="flex h-[100dvh] w-screen items-center justify-center bg-[#F9FAFB]">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-[#2563EB] flex items-center justify-center shadow-lg shadow-blue-500/20 animate-pulse">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="white">
-              <path
-                d="M9 11l3 3L22 4"
-                stroke="white"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-              <path
-                d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
-                stroke="white"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            </svg>
-          </div>
-          <div className="flex items-center gap-2 text-xs font-medium text-gray-500">
-            <div className="w-3.5 h-3.5 border-2 border-[#2563EB] border-t-transparent rounded-full animate-spin" />
-            {status === 'unauthenticated'
-              ? 'Redirecting to login...'
-              : isVerifying
-              ? 'Verifying workspace access...'
-              : 'Loading FlowSync...'}
-          </div>
-        </div>
-      </div>
-    );
+    return <DashboardSkeleton label={status === 'unauthenticated' ? 'Redirecting to login' : 'Loading workspace'} />;
   }
 
   const handleOpenProject = (
@@ -568,16 +535,7 @@ function AppContent() {
 
 export default function AppPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex h-screen w-full items-center justify-center bg-[#FAFAFA]">
-          <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#2563EB] border-t-transparent" />
-            <span className="text-xs font-medium text-gray-500">Loading FlowSync...</span>
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<DashboardSkeleton />}>
       <AppContent />
     </Suspense>
   );
