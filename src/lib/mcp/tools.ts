@@ -269,6 +269,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
 export interface ExecutionContext {
   userId?: string;
   userEmail?: string;
+  expectedWorkspaceId?: string | null;
 }
 
 /** Tenant scope for every tool query — resolved once per call from the authenticated user. */
@@ -286,6 +287,7 @@ export async function resolveToolScope(context: ExecutionContext): Promise<ToolS
   const user = await resolveUser(context);
   if (!user) return null;
   const dbUser = await prisma.user.findUnique({ where: { id: user.id }, select: { teamId: true } });
+  if (context.expectedWorkspaceId !== undefined && context.expectedWorkspaceId !== dbUser?.teamId) return null;
   const projectWhere: Prisma.ProjectWhereInput = {
     OR: [
       { ownerId: user.id },

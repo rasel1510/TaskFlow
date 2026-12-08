@@ -52,7 +52,7 @@ let lastActivity = Date.now();
 let failures = 0;
 let last: { workspace: string | null; v: Record<LiveTopic, string> } | null = null;
 
-function emit(topic: LiveTopic) {
+export function emitLiveChange(topic: LiveTopic) {
   window.dispatchEvent(new CustomEvent(`live:${topic}`));
   // Existing listeners (Header) already reload notifications on this event
   if (topic === 'notifications') window.dispatchEvent(new CustomEvent('notifications-updated'));
@@ -87,7 +87,7 @@ async function check() {
     const next = json.data as { workspace: string | null; v: Record<LiveTopic, string> };
     // A different workspace means a fresh page is coming; just take a new baseline
     if (last && last.workspace === next.workspace) {
-      for (const topic of TOPICS) if (last.v[topic] !== next.v[topic]) emit(topic);
+      for (const topic of TOPICS) if (last.v[topic] !== next.v[topic]) emitLiveChange(topic);
     }
     last = next;
     failures = 0;

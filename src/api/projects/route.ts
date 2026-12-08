@@ -14,28 +14,15 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { recipientsWanting, wantsNotification } from '@/lib/notificationPrefs';
+import { recipientsWanting } from '@/lib/notificationPrefs';
 import { toCompanyRole } from '@/lib/companyRoles';
-import { readOnlyResponse } from '@/lib/workspaces';
 import { inTeam } from '@/lib/workspaces';
 import { auth } from '@/auth';
 import { CreateProjectSchema, validationError } from '@/lib/validators';
 import redisCache from '@/lib/redis';
 import { getOrProvisionUserTeam } from '@/lib/tenant';
 import { canManageProject, getSessionUser } from '@/lib/access';
-
-/**
- * Safely parse a date string. Returns undefined for empty, invalid, or
- * out-of-range (year < 2000 or > 2100) values.
- */
-function parseSafeDate(raw: unknown): Date | undefined {
-  if (!raw || typeof raw !== 'string') return undefined;
-  const d = new Date(raw);
-  if (isNaN(d.getTime())) return undefined;
-  const year = d.getUTCFullYear();
-  if (year < 2000 || year > 2100) return undefined;
-  return d;
-}
+import { canCreateProject, createOwnedProject, invalidateProjectCaches } from './create';
 
 /** Local midnight — tasks due before today are overdue (a task due today is not). */
 function startOfToday(): Date {
@@ -269,15 +256,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Role check: Only Admin and Project Manager can create projects
-    const isPMOrAdmin =
-      sessionUserRole === 'Project Manager' ||
-      sessionUserRole === 'Admin' ||
-      sessionUserRole === 'ADMIN' ||
-      sessionUserRole === 'PROJECT_MANAGER' ||
-      sessionUserRole?.toLowerCase() === 'project manager' ||
-      sessionUserRole?.toLowerCase() === 'admin';
-    if (!isPMOrAdmin) {
+    if (!canCreateProject(sessionUserRole)) {
       return NextResponse.json(
         { success: false, error: { code: 'FORBIDDEN', message: 'Only Admins and Project Managers can create projects' } },
         { status: 403 }
@@ -298,176 +277,95 @@ export async function POST(request: NextRequest) {
     const parsed = CreateProjectSchema.safeParse(body);
     if (!parsed.success) return validationError(parsed.error);
 
-    const { name, description, color, startDate, dueDate, initialMembers } = parsed.data;
+    const { initialMembers } = parsed.data;
+    const result = await createOwnedProject(sessionUserId, parsed.data);
+    if (!result.ok) {
+      return NextResponse.json({ success: false, error: result.error }, { status: result.status });
+    }
+    const { project: newProject, role } = result;
+    const validOwnerId = sessionUserId;
 
-    let validOwnerId = sessionUserId;
-    try {
-      const existingUser = await prisma.user.findUnique({ where: { id: validOwnerId } });
-      if (!existingUser) {
-        // Try finding user by email
-        const userByEmail = session?.user?.email
-          ? await prisma.user.findUnique({ where: { email: session.user.email } })
-          : null;
-        if (userByEmail) {
-          validOwnerId = userByEmail.id;
-        } else {
-          // Create the user in the database so foreign key relation is guaranteed
-          const createdUser = await prisma.user.create({
-            data: {
-              id: validOwnerId,
-              name: session?.user?.name || 'Project Manager',
-              email: session?.user?.email || `pm-${Date.now()}@flowsync.io`,
-              role: sessionUserRole || 'Project Manager',
-              avatar: (session?.user as { avatar?: string })?.avatar || session?.user?.name?.slice(0, 2).toUpperCase() || 'PM',
-              expertise: [],
+    // Add selected initial team members — Optimized batch insertion O(1) roundtrip
+    if (Array.isArray(initialMembers) && initialMembers.length > 0) {
+      // Roles are always Admin / Project Manager / Member; only a company Admin can grant Admin
+      const callerIsAdmin = role.toLowerCase() === 'admin';
+      const uniqueMembers = new Map<string, string>();
+      for (const item of initialMembers) {
+        if (item.userId && item.userId !== validOwnerId) {
+          const role = toCompanyRole(item.role);
+          uniqueMembers.set(item.userId, role === 'Admin' && !callerIsAdmin ? 'Project Manager' : role);
+        }
+      }
+
+      const candidateIds = Array.from(uniqueMembers.keys());
+      if (candidateIds.length > 0) {
+        try {
+          // Single batch query: verify all members belong to the tenant in 1 round trip
+          const validUsers = await prisma.user.findMany({
+            where: {
+              id: { in: candidateIds },
+              ...(newProject.teamId ? inTeam(newProject.teamId) : {}),
             },
+            select: { id: true },
           });
-          validOwnerId = createdUser.id;
-        }
-      }
-    } catch (userErr) {
-      console.warn('[POST /api/projects] User verification warning, trying first DB user:', userErr);
-      const fallbackUser = await prisma.user.findFirst().catch(() => null);
-      if (fallbackUser) {
-        validOwnerId = fallbackUser.id;
-      }
-    }
+          const validUserSet = new Set(validUsers.map(u => u.id));
 
-    // Resolve PM's team
-    const teamContext = await getOrProvisionUserTeam(validOwnerId);
-    const readOnly = await readOnlyResponse(teamContext?.teamId);
-    if (readOnly) return readOnly;
+          const membersToInsert = candidateIds
+            .filter(id => validUserSet.has(id))
+            .map(id => ({
+              projectId: newProject.id,
+              userId: id,
+              role: uniqueMembers.get(id) || 'Member',
+            }));
 
-    let newProject: any;
-    let populatedMembers: any[] = [];
-    try {
-      newProject = await prisma.project.create({
-        data: {
-          name,
-          description: description || '',
-          ownerId: validOwnerId,
-          teamId: teamContext?.teamId,
-          color: color || '#2563EB',
-          startDate: parseSafeDate(startDate),
-          dueDate:   parseSafeDate(dueDate),
-          lifecycleState: 'ACTIVE',
-        },
-        include: {
-          owner: {
-            select: { id: true, name: true, email: true, avatar: true, role: true },
-          },
-          _count: { select: { tasks: true } },
-        },
-      });
-
-      // The creator owns the project and is its Admin
-      try {
-        await prisma.projectMember.create({
-          data: {
-            projectId: newProject.id,
-            userId: validOwnerId,
-            role: 'Admin',
-          },
-        });
-      } catch (memErr) {
-        console.warn('[POST /api/projects] Member creation warning:', memErr);
-      }
-
-      // Add selected initial team members — Optimized batch insertion O(1) roundtrip
-      if (Array.isArray(initialMembers) && initialMembers.length > 0) {
-        // Roles are always Admin / Project Manager / Member; only a company Admin can grant Admin
-        const callerIsAdmin = (sessionUserRole || '').toLowerCase() === 'admin';
-        const uniqueMembers = new Map<string, string>();
-        for (const item of initialMembers) {
-          if (item.userId && item.userId !== validOwnerId) {
-            const role = toCompanyRole(item.role);
-            uniqueMembers.set(item.userId, role === 'Admin' && !callerIsAdmin ? 'Project Manager' : role);
-          }
-        }
-
-        const candidateIds = Array.from(uniqueMembers.keys());
-        if (candidateIds.length > 0) {
-          try {
-            // Single batch query: verify all members belong to the tenant in 1 round trip
-            const validUsers = await prisma.user.findMany({
-              where: {
-                id: { in: candidateIds },
-                ...(teamContext?.teamId ? inTeam(teamContext.teamId) : {}),
-              },
-              select: { id: true },
+          if (membersToInsert.length > 0) {
+            await prisma.projectMember.createMany({
+              data: membersToInsert,
+              skipDuplicates: true,
             });
-            const validUserSet = new Set(validUsers.map(u => u.id));
 
-            const membersToInsert = candidateIds
-              .filter(id => validUserSet.has(id))
-              .map(id => ({
-                projectId: newProject.id,
-                userId: id,
-                role: uniqueMembers.get(id) || 'Member',
-              }));
-
-            if (membersToInsert.length > 0) {
-              await prisma.projectMember.createMany({
-                data: membersToInsert,
-                skipDuplicates: true,
-              });
-
-              // Fire notifications asynchronously without delaying HTTP response
-              (async () => {
-                try {
-                  const wanting = new Set(await recipientsWanting(membersToInsert.map(m => m.userId), 'project_activity'));
-                  const toNotify = membersToInsert.filter(m => wanting.has(m.userId));
-                  if (toNotify.length === 0) return;
-                  await prisma.notification.createMany({
-                    data: toNotify.map(m => ({
-                      userId: m.userId,
-                      type: 'member_added',
-                      title: 'Added to Project',
-                      body: `You have been added to "${newProject.name}" as a ${m.role}.`,
-                    })),
-                    skipDuplicates: true,
-                  });
-                } catch {}
-              })().catch(() => {});
-            }
-          } catch (initMemErr) {
-            console.warn('[POST /api/projects] Failed batch initial members:', initMemErr);
+            // Fire notifications asynchronously without delaying HTTP response
+            (async () => {
+              try {
+                const wanting = new Set(await recipientsWanting(membersToInsert.map(m => m.userId), 'project_activity'));
+                const toNotify = membersToInsert.filter(m => wanting.has(m.userId));
+                if (toNotify.length === 0) return;
+                await prisma.notification.createMany({
+                  data: toNotify.map(m => ({
+                    userId: m.userId,
+                    type: 'member_added',
+                    title: 'Added to Project',
+                    body: `You have been added to "${newProject.name}" as a ${m.role}.`,
+                  })),
+                  skipDuplicates: true,
+                });
+              } catch {}
+            })().catch(() => {});
           }
+        } catch (initMemErr) {
+          console.warn('[POST /api/projects] Failed batch initial members:', initMemErr);
         }
       }
-
-      // Retrieve populated members list to return in API response
-      try {
-        const dbMembers = await prisma.projectMember.findMany({
-          where: { projectId: newProject.id },
-          include: {
-            user: {
-              select: { id: true, name: true, email: true, avatar: true, role: true, expertise: true },
-            },
-          },
-          orderBy: { joinedAt: 'asc' },
-        });
-        populatedMembers = dbMembers.map(m => ({
-          id: m.id,
-          userId: m.userId,
-          role: toCompanyRole(m.role),
-          joinedAt: m.joinedAt.toISOString(),
-          user: m.user,
-        }));
-      } catch {}
-    } catch (dbErr) {
-      console.error('[POST /api/projects] DB creation failed:', dbErr);
-      return NextResponse.json(
-        { success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create project in database' } },
-        { status: 500 }
-      );
     }
 
-    // Invalidate project and report caches
-    await Promise.all([
-      redisCache.delPattern('projects:*'),
-      redisCache.delPattern('reports:*'),
-    ]).catch(() => {});
+    // Retrieve populated members list to return in API response
+    const dbMembers = await prisma.projectMember.findMany({
+      where: { projectId: newProject.id },
+      select: {
+        id: true, userId: true, role: true, joinedAt: true,
+        user: { select: { id: true, name: true, email: true, avatar: true, role: true, expertise: true } },
+      },
+      orderBy: { joinedAt: 'asc' },
+    }).catch(() => []);
+    const populatedMembers = dbMembers.map(m => ({
+      id: m.id,
+      userId: m.userId,
+      role: toCompanyRole(m.role),
+      joinedAt: m.joinedAt.toISOString(),
+      user: m.user,
+    }));
+
+    await invalidateProjectCaches();
 
     return NextResponse.json({
       success: true,
@@ -476,7 +374,7 @@ export async function POST(request: NextRequest) {
         isMember: true,
         isOwner: true,
         canManage: true,
-        members: populatedMembers.length > 0 ? populatedMembers : ((newProject as any).members || []),
+        members: populatedMembers,
         pendingRequests: [],
         pendingRequestsCount: 0,
       },

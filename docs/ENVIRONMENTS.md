@@ -55,6 +55,10 @@ Each branch has its own `neondb_owner` password and its own connection strings
 Database changes (new tables or columns) are applied to **development first**, tested, then applied to
 production as a separate, reviewed step.
 
+Vercel's production build applies the reviewed, additive `prisma/deploy/flowai-history.sql` before building
+FlowAi. The script can run again safely and stops deployment if the schema step fails. Preview builds
+use the development schema and skip this step.
+
 ## Your computer
 
 `.env.local` holds **development** values only (copy `.env.example`), and `.env` must not contain
