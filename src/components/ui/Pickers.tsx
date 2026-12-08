@@ -22,8 +22,6 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 interface FloatingPos {
   top: number;
   left: number;
-  width: number;
-  placement: 'below' | 'above';
 }
 
 /** Anchors a fixed panel to `anchor`; returns null until measured. */
@@ -38,21 +36,20 @@ function useFloatingPanel(
 
   const measure = useCallback(() => {
     const a = anchor.current;
-    if (!a) return;
+    const surface = panel.current;
+    if (!a || !surface) return;
     const r = a.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const w = Math.min(Math.max(width ?? r.width, minWidth), vw - 16);
-    const h = panel.current?.offsetHeight ?? 280;
+    // Measure at the final width while the panel is still hidden on open.
+    surface.style.width = `${w}px`;
+    const h = surface.offsetHeight;
     const spaceBelow = vh - r.bottom;
-    const placement: FloatingPos['placement'] = spaceBelow < h + 12 && r.top > spaceBelow ? 'above' : 'below';
-    const top = placement === 'below' ? r.bottom + 6 : Math.max(8, r.top - h - 6);
+    const above = spaceBelow < h + 12 && r.top > spaceBelow;
+    const top = above ? Math.max(8, r.top - h - 6) : r.bottom + 6;
     const left = Math.max(8, Math.min(r.left, vw - w - 8));
-    setPos(prev =>
-      prev && prev.top === top && prev.left === left && prev.width === w && prev.placement === placement
-        ? prev
-        : { top, left, width: w, placement }
-    );
+    setPos(prev => prev?.top === top && prev.left === left ? prev : { top, left });
   }, [anchor, panel, width, minWidth]);
 
   useLayoutEffect(() => {
@@ -61,9 +58,6 @@ function useFloatingPanel(
       return;
     }
     measure();
-    // Re-measure once the panel has rendered (its real height decides above/below)
-    const raf = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(raf);
   }, [open, measure]);
 
   useEffect(() => {
@@ -158,14 +152,19 @@ export function SelectMenu<V extends string>({
 
   const choose = (v: V | '') => {
     setOpen(false);
-    triggerRef.current?.focus();
+    triggerRef.current?.focus({ preventScroll: true });
     if (v !== value) onChange(v);
   };
 
-  // Keep the keyboard-active row in view
-  useEffect(() => {
-    if (!open) return;
-    panelRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  // Reveal the active row within the menu before paint without scrolling the page.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const row = panel?.querySelector<HTMLElement>(`[data-index="${active}"]`);
+    if (!open || !panel || !row) return;
+    const top = row.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (top < panel.scrollTop) panel.scrollTop = top;
+    else if (bottom > panel.scrollTop + panel.clientHeight) panel.scrollTop = bottom - panel.clientHeight;
   }, [open, active]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -244,11 +243,10 @@ export function SelectMenu<V extends string>({
             aria-label={ariaLabel}
             onClick={stop}
             onKeyDown={onKeyDown}
-            className={`${PANEL_BASE} p-1 max-h-[min(280px,50vh)] overflow-y-auto overscroll-contain animate-in fade-in-0 zoom-in-95 duration-100`}
+            className={`${PANEL_BASE} p-1 max-h-[min(280px,50vh)] overflow-y-auto overscroll-contain`}
             style={{
               top: pos?.top ?? -9999,
               left: pos?.left ?? -9999,
-              width: pos?.width,
               visibility: pos ? 'visible' : 'hidden',
             }}
           >
@@ -518,11 +516,10 @@ export function DatePopover({
                 finish(value);
               }
             }}
-            className={`${PANEL_BASE} animate-in fade-in-0 zoom-in-95 duration-100`}
+            className={PANEL_BASE}
             style={{
               top: pos?.top ?? -9999,
               left: pos?.left ?? -9999,
-              width: pos?.width,
               visibility: pos ? 'visible' : 'hidden',
             }}
           >
