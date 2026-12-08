@@ -22,7 +22,7 @@ import { CreateProjectSchema, validationError } from '@/lib/validators';
 import redisCache from '@/lib/redis';
 import { getOrProvisionUserTeam } from '@/lib/tenant';
 import { canManageProject, getSessionUser } from '@/lib/access';
-import { canCreateProject, createOwnedProject, invalidateProjectCaches } from './create';
+import { createOwnedProject, invalidateProjectCaches } from './create';
 
 /** Local midnight — tasks due before today are overdue (a task due today is not). */
 function startOfToday(): Date {
@@ -247,19 +247,10 @@ export async function POST(request: NextRequest) {
   try {
     const session = await auth();
     const sessionUserId = session?.user?.id;
-    const sessionUserRole = (session?.user as { role?: string })?.role;
-
     if (!sessionUserId) {
       return NextResponse.json(
         { success: false, error: { code: 'UNAUTHORIZED', message: 'You must be logged in to create a project' } },
         { status: 401 }
-      );
-    }
-
-    if (!canCreateProject(sessionUserRole)) {
-      return NextResponse.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'Only Admins and Project Managers can create projects' } },
-        { status: 403 }
       );
     }
 

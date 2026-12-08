@@ -64,22 +64,30 @@ describe('FlowAi activity', () => {
   it('reports a real tool before and after execution without exposing its input or output', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-only');
     vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(Response.json({ choices: [{ message: { tool_calls: [{
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { reasoning_content: 'Private model reasoning', tool_calls: [{
         id: 'call-1', function: { name: 'list_tasks', arguments: '{"search":"private task text"}' },
+      }, {
+        id: 'call-2', function: { name: 'list_projects', arguments: '{}' },
       }] } }] }))
       .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: 'I found your task.' } }] })));
     const onActivity = vi.fn();
     vi.mocked(executeMcpTool).mockImplementationOnce(async () => {
-      expect(onActivity).toHaveBeenLastCalledWith({ type: 'tool', step: { id: 0, label: 'Search tasks', status: 'running' } });
-      return { content: [{ type: 'text', text: 'Private tool output' }] };
-    });
+      expect(onActivity).toHaveBeenLastCalledWith({ type: 'tool', step: { id: 0, label: 'Search tasks', kind: 'search', status: 'running' } });
+      return { content: [{ type: 'text', text: 'Private tool output', data: [{ title: 'Private task' }] }] };
+    }).mockResolvedValueOnce({ content: [{ type: 'text', text: 'Private project output', data: [] }] });
 
     const result = await runFlowSyncAgent([{ role: 'user', content: 'Find my task' }], {}, { onActivity });
 
     expect(onActivity.mock.calls.map(([event]) => event)).toEqual([
       { type: 'phase', label: 'Reading your request' },
-      { type: 'tool', step: { id: 0, label: 'Search tasks', status: 'running' } },
-      { type: 'tool', step: { id: 0, label: 'Search tasks', status: 'success', changedTasks: false } },
+      { type: 'plan', steps: [
+        { id: 0, label: 'Search tasks', kind: 'search', status: 'pending' },
+        { id: 1, label: 'Search projects', kind: 'search', status: 'pending' },
+      ] },
+      { type: 'tool', step: { id: 0, label: 'Search tasks', kind: 'search', status: 'running' } },
+      { type: 'tool', step: { id: 0, label: 'Search tasks', kind: 'search', status: 'success', changedTasks: false, detail: 'Workspace search returned 1 record.' } },
+      { type: 'tool', step: { id: 1, label: 'Search projects', kind: 'search', status: 'running' } },
+      { type: 'tool', step: { id: 1, label: 'Search projects', kind: 'search', status: 'success', changedTasks: false, detail: 'Workspace search returned 0 records.' } },
       { type: 'phase', label: 'Preparing a response' },
     ]);
     expect(result.reply).toBe('I found your task.');
@@ -153,15 +161,18 @@ describe('FlowAi activity', () => {
     const decoder = new TextDecoder();
     const next = async () => JSON.parse(decoder.decode((await reader.read()).value));
     expect((await next()).type).toBe('conversation');
-    expect(await next()).toEqual({ type: 'tool', step: { id: 0, label: 'Searching for the project', status: 'running' } });
+    const searchStep = { id: 0, label: 'Searching for the project', kind: 'search' };
+    expect(await next()).toEqual({ type: 'plan', steps: [{ ...searchStep, status: 'pending' }] });
+    expect(await next()).toEqual({ type: 'tool', step: { ...searchStep, status: 'running' } });
     completeSearch([{ id: 'project-1', name: 'CRM', updatedAt, _count: { tasks: 4 } }]);
-    expect(await next()).toEqual({ type: 'tool', step: { id: 0, label: 'Workspace search', status: 'success' } });
+    const completedSearch = { ...searchStep, status: 'success', detail: 'Found an eligible match and requested your approval.' };
+    expect(await next()).toEqual({ type: 'tool', step: completedSearch });
     const review = await next();
     expect(review).toMatchObject({ type: 'confirmDeletion', data: { kind: 'project', name: 'CRM', taskCount: 4 } });
     expect((await next()).type).toBe('result');
     expect(db.project.delete).not.toHaveBeenCalled();
     expect(db.copilotTurn.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ steps: [{ id: 0, label: 'Workspace search', status: 'success' }] }),
+      data: expect.objectContaining({ steps: [completedSearch] }),
     }));
 
     db.$transaction.mockResolvedValue({ name: 'CRM', projectId: null });

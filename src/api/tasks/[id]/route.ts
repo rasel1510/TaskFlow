@@ -135,7 +135,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const access = await requireTaskAccess(id);
     if (!access.ok) return access.response;
     {
-      const readOnly = await readOnlyResponseFor(access.value.task.projectId, access.value.user.teamId);
+      const readOnly = await readOnlyResponseFor(access.value.task.projectId, access.value.user.teamId, access.value.user.id);
       if (readOnly) return readOnly;
     }
 
@@ -432,7 +432,7 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       return access.response;
     }
     {
-      const readOnly = await readOnlyResponseFor(access.value.task.projectId, access.value.user.teamId);
+      const readOnly = await readOnlyResponseFor(access.value.task.projectId, access.value.user.teamId, access.value.user.id);
       if (readOnly) return readOnly;
     }
 

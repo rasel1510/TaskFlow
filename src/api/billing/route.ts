@@ -142,7 +142,7 @@ export async function GET(req: Request) {
 
     // App access: paying users, members of a company whose account is paid (team invites), and
     // anyone who has been added to a project (project invites) — invited people never hit the paywall.
-    const workspace = await activeWorkspace(user.teamId);
+    const workspace = await activeWorkspace(user.teamId, user.id);
     let isProjectMember = false;
     if (!hasPaid && workspace?.kind === 'company') {
       const membershipCount = await prisma.projectMember.count({ where: { userId: user.id } });

@@ -11,6 +11,7 @@ import { useWorkspaces, type WorkspaceInfo } from '@/lib/useWorkspaces';
 
 function subtitle(w: WorkspaceInfo): string {
   if (w.kind === 'company') return w.role;
+  if (w.state === 'unlimited') return 'Unlimited access';
   if (w.state === 'free') return 'Free';
   if (w.state === 'expired') return 'Trial ended';
   return w.daysLeft != null ? `Trial · ${w.daysLeft} day${w.daysLeft === 1 ? '' : 's'} left` : 'Free trial';

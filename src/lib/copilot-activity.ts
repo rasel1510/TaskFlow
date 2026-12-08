@@ -28,7 +28,9 @@ export interface CopilotTask {
 export interface CopilotStep {
   id: number;
   label: string;
-  status: 'running' | 'success' | 'error';
+  status: 'pending' | 'running' | 'success' | 'error';
+  kind?: 'search' | 'read' | 'action';
+  detail?: string;
   changedTasks?: boolean;
   changedProjects?: boolean;
 }
@@ -50,7 +52,14 @@ export interface CopilotTurn {
 
 export type CopilotActivity =
   | { type: 'phase'; label: string }
+  | { type: 'plan'; steps: CopilotStep[] }
   | { type: 'tool'; step: CopilotStep };
+
+export function stopCopilotStep(step: CopilotStep): CopilotStep {
+  if (step.status === 'pending') return { ...step, status: 'error', detail: 'This step did not run.' };
+  if (step.status === 'running') return { ...step, status: 'error' };
+  return step;
+}
 
 export type CopilotEvent = CopilotActivity
   | { type: 'confirmDeletion'; data: { kind: 'project' | 'task'; name: string; token: string; taskCount?: number } }

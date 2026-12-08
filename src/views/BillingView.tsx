@@ -131,11 +131,13 @@ export default function BillingView() {
   // Personal workspace: nothing to bill — show its plan status and the way to create a team
   if (workspace?.kind === 'personal') {
     const status =
-      workspace.state === 'free'
-        ? 'Free use approved — no time limit.'
-        : workspace.state === 'expired'
-          ? 'Your free trial has ended. Your work is read-only.'
-          : `Free trial · ${workspace.daysLeft} day${workspace.daysLeft === 1 ? '' : 's'} left.`;
+      workspace.state === 'unlimited'
+        ? 'Unlimited personal access.'
+        : workspace.state === 'free'
+          ? 'Free use approved — no time limit.'
+          : workspace.state === 'expired'
+            ? 'Your free trial has ended. Your work is read-only.'
+            : `Free trial · ${workspace.daysLeft} day${workspace.daysLeft === 1 ? '' : 's'} left.`;
     return (
       <div className="flex-1 h-full overflow-y-auto bg-[#FCFCFD]">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-8 pb-24">

@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
-import { ArrowLeft, ArrowUp, ArrowUpRight, Asterisk, Check, ChevronRight, CircleAlert, History, LoaderCircle, Plus, X } from 'lucide-react';
+import { ArrowLeft, ArrowUp, ArrowUpRight, Asterisk, History, LoaderCircle, Plus, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { Content as SheetPanel } from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetOverlay, SheetPortal, SheetTitle } from '@/components/ui/sheet';
@@ -11,6 +12,7 @@ import {
   COPILOT_STREAM_TYPE,
   parseDeletionReply,
   readCopilotStream,
+  stopCopilotStep,
   type CopilotEvent,
   type CopilotConversation,
   type CopilotStep,
@@ -20,6 +22,8 @@ import {
 import { cn } from '@/lib/utils';
 import { emitLiveChange } from '@/lib/liveSync';
 import { useCopilotWidth } from './useCopilotWidth';
+
+const FlowAiActivity = dynamic(() => import('./FlowAiActivity'));
 
 interface Message {
   id: string;
@@ -59,22 +63,6 @@ function turnMessages(turns: CopilotTurn[]): Message[] {
       error: turn.error, steps: turn.steps, tasks: turn.createdTasks,
     }]),
   ]);
-}
-
-function StepRows({ steps }: { steps: CopilotStep[] }) {
-  return (
-    <ol className="ml-2 flex flex-col gap-2 border-l border-border pl-3 text-xs text-muted-foreground">
-      {steps.map(step => (
-        <li key={step.id} className="flex min-h-5 items-center gap-2">
-          {step.status === 'running' && <LoaderCircle className="size-3.5 shrink-0 text-primary motion-safe:animate-spin" aria-hidden />}
-          {step.status === 'success' && <Check className="size-3.5 shrink-0" aria-hidden />}
-          {step.status === 'error' && <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />}
-          <span>{step.label}</span>
-          <span className="sr-only">{step.status === 'error' ? 'Failed' : step.status === 'success' ? 'Complete' : 'In progress'}</span>
-        </li>
-      ))}
-    </ol>
-  );
 }
 
 function TaskResults({ tasks, onSelect }: { tasks: CopilotTask[]; onSelect?: (id: string) => void }) {
@@ -266,6 +254,10 @@ export default function CopilotDrawer({ accountId, isOpen, onClose, currentProje
           case 'phase':
             setPhase(event.label);
             break;
+          case 'plan':
+            for (const step of event.steps) activity[step.id] = step;
+            setSteps([...activity]);
+            break;
           case 'tool':
             activity[event.step.id] = event.step;
             changedTasks ||= Boolean(event.step.changedTasks);
@@ -296,7 +288,7 @@ export default function CopilotDrawer({ accountId, isOpen, onClose, currentProje
           role: 'assistant',
           content: error instanceof Error && error.name === 'Error' ? error.message : connectionError,
           error: true,
-          steps: activity.map(step => step.status === 'running' ? { ...step, status: 'error' } : step),
+          steps: activity.map(stopCopilotStep),
         }]);
       }
     } finally {
@@ -443,15 +435,7 @@ export default function CopilotDrawer({ accountId, isOpen, onClose, currentProje
                   <article key={message.id} aria-label="FlowAi response" className="flex items-start gap-2.5">
                     <div className={cn(markClass, 'size-7')}><Asterisk className="size-4" aria-hidden /></div>
                     <div className="flex min-w-0 flex-1 flex-col gap-2.5 pt-0.5">
-                      {Boolean(message.steps?.length) && (
-                        <details className="group" open={deletion !== null && messages.at(-1)?.id === message.id ? true : undefined}>
-                          <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                            <ChevronRight className="size-3.5 group-open:rotate-90 motion-safe:transition-transform" aria-hidden />
-                            Workspace activity
-                          </summary>
-                          <div className="mt-2"><StepRows steps={message.steps ?? []} /></div>
-                        </details>
-                      )}
+                      {!!message.steps?.length && <FlowAiActivity steps={message.steps} />}
                       <p className={cn('whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-6', message.error && 'text-destructive')}>
                         {message.content}
                       </p>
@@ -466,12 +450,13 @@ export default function CopilotDrawer({ accountId, isOpen, onClose, currentProje
               <div className="mt-5 flex items-start gap-2.5">
                 <div className={cn(markClass, 'size-7')}><Asterisk className="size-4" aria-hidden /></div>
                 <div className="flex min-w-0 flex-1 flex-col gap-2 pt-1">
-                  <p role="status" className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                    {!runningStep && <LoaderCircle className="size-3.5 shrink-0 text-primary motion-safe:animate-spin" aria-hidden />}
-                    {runningStep ? 'Working in the workspace' : phase}
-                    {runningStep && <span className="sr-only">{runningStep.label}</span>}
-                  </p>
-                  {steps.length > 0 && <StepRows steps={steps} />}
+                  {!runningStep && (
+                    <p role="status" className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                      <LoaderCircle className="size-3.5 shrink-0 text-primary motion-safe:animate-spin" aria-hidden />
+                      {phase}
+                    </p>
+                  )}
+                  {steps.length > 0 && <FlowAiActivity steps={steps} busy />}
                 </div>
               </div>
             )}

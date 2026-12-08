@@ -15,7 +15,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runFlowSyncAgent } from '@/lib/mcp/agent';
 import { auth } from '@/auth';
 import { overLimit, HOUR } from '@/lib/abuseGuard';
-import { COPILOT_HISTORY_LIMIT, COPILOT_MESSAGE_LIMIT, COPILOT_STREAM_TYPE, parseDeletionReply, type CopilotEvent, type CopilotStep } from '@/lib/copilot-activity';
+import { COPILOT_HISTORY_LIMIT, COPILOT_MESSAGE_LIMIT, COPILOT_STREAM_TYPE, parseDeletionReply, stopCopilotStep, type CopilotActivity, type CopilotEvent, type CopilotStep } from '@/lib/copilot-activity';
 import { beginCopilotTurn, copilotError, finishCopilotTurn, firstName, getCopilotProfile } from './history';
 import { confirmDeletion, prepareDeletion } from './deletion';
 import { handleCopilotPreferences, loadCopilotPreferences, parseCopilotCommand } from './personalization';
@@ -131,6 +131,14 @@ export async function POST(request: NextRequest) {
             if (!signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
           };
           const steps: CopilotStep[] = [];
+          const recordActivity = (event: CopilotActivity) => {
+            if (event.type === 'plan') {
+              for (const step of event.steps) steps[step.id] = step;
+            } else if (event.type === 'tool') {
+              steps[event.step.id] = event.step;
+            }
+            emit(event);
+          };
 
           try {
             if (savedTurn) emit({ type: 'conversation', data: { ...savedTurn.summary, updatedAt: savedTurn.summary.updatedAt.toISOString() } });
@@ -138,14 +146,13 @@ export async function POST(request: NextRequest) {
             const scope = turn && profile ? { userId: sessionUserId, workspaceId: profile.teamId, conversationId: turn.summary.id } : null;
             if (turn && scope && (command || deletionToken || deletionReply?.explicit)) {
               signal.throwIfAborted();
-              const searchStep = !deletionToken && command?.type === 'delete' && command.reference
-                ? { id: 0, label: command.kind === 'project' ? 'Searching for the project' : 'Searching for the task' }
-                : null;
-              if (searchStep) {
-                steps[0] = { ...searchStep, status: 'running' };
-                emit({ type: 'tool', step: steps[0] });
-              } else if (deletionToken && deletionReply?.action === 'confirm') {
-                emit({ type: 'phase', label: 'Checking deletion permission' });
+              const deleting = Boolean(deletionToken && deletionReply?.action === 'confirm');
+              const action: CopilotStep | null = !deletionToken && command?.type === 'delete' && command.reference
+                ? { id: 0, kind: 'search', label: command.kind === 'project' ? 'Searching for the project' : 'Searching for the task', status: 'pending' }
+                : deleting ? { id: 0, kind: 'action', label: 'Verify approval and delete the item', status: 'pending' } : null;
+              if (action) {
+                recordActivity({ type: 'plan', steps: [action] });
+                recordActivity({ type: 'tool', step: { ...action, status: 'running' } });
               }
               const outcome = deletionReply
                 ? deletionToken
@@ -155,13 +162,17 @@ export async function POST(request: NextRequest) {
                   ? await prepareDeletion(command.kind, command.reference, scope)
                   : { reply: 'Which item should I delete? Include its exact name, task number, or ID.' }
                 : { reply: await handleCopilotPreferences(command!, scope) };
-              if (searchStep) {
-                steps[0] = { id: searchStep.id, label: 'Workspace search', status: 'success' };
-                emit({ type: 'tool', step: steps[0] });
-              }
-              if ('deleted' in outcome && outcome.deleted) emit({ type: 'deleted', data: outcome.deleted });
+              const deleted = 'deleted' in outcome ? outcome.deleted : undefined;
+              const confirmation = 'confirmation' in outcome ? outcome.confirmation : undefined;
+              if (action) recordActivity({ type: 'tool', step: {
+                ...action,
+                status: deleting && !deleted ? 'error' : 'success',
+                detail: deleting ? (deleted ? 'The approved deletion was committed.' : 'No item was deleted.')
+                  : confirmation ? 'Found an eligible match and requested your approval.' : 'No item was sent for approval.',
+              } });
+              if (deleted) emit({ type: 'deleted', data: deleted });
               await finishCopilotTurn(turn.turnId, outcome.reply, false, steps, []);
-              if ('confirmation' in outcome && outcome.confirmation) emit({ type: 'confirmDeletion', data: outcome.confirmation });
+              if (confirmation) emit({ type: 'confirmDeletion', data: confirmation });
               emit({ type: 'result', data: { reply: outcome.reply, createdTasks: [] } });
               return;
             }
@@ -170,10 +181,7 @@ export async function POST(request: NextRequest) {
               ...options,
               preferences,
               signal,
-              onActivity: event => {
-                if (savedTurn && event.type === 'tool') steps[event.step.id] = event.step;
-                emit(event);
-              },
+              onActivity: recordActivity,
             });
             const { createdTasks } = result;
             const reply = result.reply || (savedTurn ? 'FlowAi finished without a written response.' : '');
@@ -183,7 +191,7 @@ export async function POST(request: NextRequest) {
             if (savedTurn) {
               const message = signal.aborted ? 'The response was interrupted.' : AGENT_ERROR;
               await finishCopilotTurn(savedTurn.turnId, message, true,
-                steps.map(step => step.status === 'running' ? { ...step, status: 'error' } : step), []).catch(() => {});
+                steps.map(stopCopilotStep), []).catch(() => {});
             }
             if (!signal.aborted) {
               console.error('Copilot Agent error:', error);

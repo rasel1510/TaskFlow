@@ -6,13 +6,16 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireUser } from '@/lib/access';
-import { ensurePersonalWorkspace } from '@/lib/workspaces';
+import { activeWorkspace, ensurePersonalWorkspace } from '@/lib/workspaces';
 
 export async function POST() {
   const access = await requireUser();
   if (!access.ok) return access.response;
   try {
     const personal = await ensurePersonalWorkspace(access.value.id);
+    if ((await activeWorkspace(personal.id, access.value.id))?.state === 'unlimited') {
+      return NextResponse.json({ success: true, data: { state: 'unlimited', freeAccess: 'none' } });
+    }
     if (personal.freeAccess === 'approved' || personal.freeAccess === 'requested') {
       return NextResponse.json({ success: true, data: { freeAccess: personal.freeAccess } });
     }

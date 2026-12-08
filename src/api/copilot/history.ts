@@ -122,7 +122,9 @@ export async function beginCopilotTurn(userId: string, workspaceId: string | nul
 export async function finishCopilotTurn(id: string, reply: string, error: boolean, steps: CopilotStep[], createdTasks: CopilotTask[]) {
   const data: Prisma.CopilotTurnUpdateInput = {
     reply, error,
-    steps: steps.map(({ id, label, status }) => ({ id, label, status })),
+    steps: steps.map(({ id, label, status, kind, detail }) => ({
+      id, label, status, ...(kind && { kind }), ...(detail && { detail }),
+    })),
     createdTasks: createdTasks.map(task => ({ ...task, projectName: task.projectName ?? '' })),
   };
   await prisma.copilotTurn.update({ where: { id }, data, select: { id: true } });
