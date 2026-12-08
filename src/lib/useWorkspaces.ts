@@ -8,18 +8,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
+import type { WorkspaceSummary } from '@/lib/workspaces';
 
-export interface WorkspaceInfo {
-  id: string;
-  name: string;
-  kind: 'company' | 'personal';
-  role: string;
-  state: 'company' | 'trial' | 'free' | 'expired';
-  trialEndsAt: string | null;
-  daysLeft: number | null;
-  freeAccess: string;
-  writable: boolean;
-}
+export type WorkspaceInfo = WorkspaceSummary;
 
 interface Snapshot {
   active: string | null;

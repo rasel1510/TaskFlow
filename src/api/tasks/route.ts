@@ -62,7 +62,6 @@ import { isSuperAdmin } from '@/lib/permissions';
 import { enqueueBackgroundTask } from '@/lib/asyncQueue';
 import { readOnlyResponseFor } from '@/lib/workspaces';
 import { getOrProvisionUserTeam } from '@/lib/tenant';
-import { getSessionUser } from '@/lib/access';
 import { recipientsWanting, wantsNotification } from '@/lib/notificationPrefs';
 
 // Prisma-generated enum types (used for strict typing in create/update calls)
@@ -242,13 +241,6 @@ export async function POST(request: NextRequest) {
 
     const { title, projectId, assigneeId, status, priority, dueDate, description, estimate, labels, completedAt, timeSpent, customFields } = parsed.data;
 
-    // Work in a personal workspace whose trial ended is read-only
-    {
-      const actor = await getSessionUser();
-      const readOnly = await readOnlyResponseFor(projectId, actor?.teamId);
-      if (readOnly) return readOnly;
-    }
-
     // Initial custom-column values (e.g. notes typed while adding the task); nulls/empties are dropped
     const initialCustomFields = Object.fromEntries(
       Object.entries(customFields ?? {}).filter(([, v]) => v !== null && v !== '')
@@ -292,6 +284,9 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    const readOnly = await readOnlyResponseFor(projectId, dbUser.teamId, dbUser.id);
+    if (readOnly) return readOnly;
 
     const targetAssigneeId = dbUser.id;
 

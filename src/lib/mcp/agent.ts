@@ -7,18 +7,23 @@
 
 import { MCP_TOOL_DEFINITIONS, executeMcpTool, ExecutionContext } from './tools';
 import { CREATE_PROJECT_TOOL, createProjectForFlowAi } from './project-tool';
-import type { CopilotActivity, CopilotTask } from '@/lib/copilot-activity';
+import type { CopilotActivity, CopilotStep, CopilotTask } from '@/lib/copilot-activity';
 import type { McpToolCallResult } from './types';
 
-const toolLabels = new Map([
-  ['list_tasks', 'Search tasks'],
-  ['list_projects', 'Search projects'],
-  ['create_project', 'Create project'],
-  ['get_workspace_summary', 'Review workspace'],
-  ['create_task', 'Create task'],
-  ['batch_create_tasks', 'Create tasks'],
-  ['update_task', 'Update task'],
+const toolSteps = new Map<string, Pick<CopilotStep, 'label' | 'kind'>>([
+  ['list_tasks', { label: 'Search tasks', kind: 'search' }],
+  ['list_projects', { label: 'Search projects', kind: 'search' }],
+  ['create_project', { label: 'Create project', kind: 'action' }],
+  ['get_workspace_summary', { label: 'Review workspace', kind: 'read' }],
+  ['create_task', { label: 'Create task', kind: 'action' }],
+  ['batch_create_tasks', { label: 'Create tasks', kind: 'action' }],
+  ['update_task', { label: 'Update task', kind: 'action' }],
 ]);
+
+interface AssistantMessage {
+  content?: string | null;
+  tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+}
 
 export interface AgentResult {
   reply: string;
@@ -134,13 +139,11 @@ OPERATIONAL RULES:
       throw new Error(`OpenRouter API error (${response.status}): ${errText}`);
     }
 
-    const data = await response.json();
-    const choice = data.choices?.[0];
-    if (!choice || !choice.message) {
+    const data: { choices?: { message?: AssistantMessage }[] } = await response.json();
+    const assistantMsg = data.choices?.[0]?.message;
+    if (!assistantMsg) {
       break;
     }
-
-    const assistantMsg = choice.message;
 
     // Check if the model wants to call tools
     if (assistantMsg.tool_calls && Array.isArray(assistantMsg.tool_calls) && assistantMsg.tool_calls.length > 0) {
@@ -150,7 +153,14 @@ OPERATIONAL RULES:
         tool_calls: assistantMsg.tool_calls,
       });
 
-      for (const call of assistantMsg.tool_calls) {
+      const plan: CopilotStep[] = assistantMsg.tool_calls.map((call, index) => ({
+        id: executedToolCalls.length + index,
+        ...(toolSteps.get(call.function.name) ?? { label: 'Use workspace tool', kind: 'action' }),
+        status: 'pending',
+      }));
+      options.onActivity?.({ type: 'plan', steps: plan });
+
+      for (const [index, call] of assistantMsg.tool_calls.entries()) {
         options.signal?.throwIfAborted();
         const toolName = call.function.name;
         let toolArgs: Record<string, unknown> = {};
@@ -161,7 +171,7 @@ OPERATIONAL RULES:
           toolArgs = {};
         }
 
-        const step = { id: executedToolCalls.length, label: toolLabels.get(toolName) ?? 'Use workspace tool' };
+        const step = plan[index];
         options.onActivity?.({ type: 'tool', step: { ...step, status: 'running' } });
         const projectKey = toolName === CREATE_PROJECT_TOOL.name
           ? JSON.stringify([toolArgs.name, toolArgs.description, toolArgs.dueDate])
@@ -175,12 +185,17 @@ OPERATIONAL RULES:
           createdProjects.set(projectKey, toolResult);
           if (toolResult.content[0]?.text) projectConfirmations.push(toolResult.content[0].text);
         }
+        const records = toolResult.content[0]?.data;
+        const detail = !toolResult.isError && step.kind === 'search' && Array.isArray(records)
+          ? `Workspace search returned ${records.length} ${records.length === 1 ? 'record' : 'records'}.`
+          : undefined;
         options.onActivity?.({
           type: 'tool',
           step: {
             ...step,
             status: toolResult.isError ? 'error' : 'success',
             changedTasks: !toolResult.isError && ['create_task', 'batch_create_tasks', 'update_task'].includes(toolName),
+            ...(detail && { detail }),
             ...(changedProjects && { changedProjects }),
           },
         });

@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { useToast } from '@/components/ui/Toast';
 import { UserPlus } from 'lucide-react';
 import { useLiveRefresh } from '@/lib/liveSync';
+import { useWorkspaces } from '@/lib/useWorkspaces';
 
 interface ProjectsProps {
   onViewChange?: (view: 'kanban') => void;
@@ -68,6 +69,7 @@ let cachedProjects: UIProject[] | null = null;
 
 export default function Projects({ onViewChange, onSelectProject }: ProjectsProps) {
   const { data: session } = useSession();
+  const { current } = useWorkspaces();
   const toast = useToast();
   const userRole = (session?.user as { role?: string })?.role;
   const isAdmin =
@@ -75,6 +77,7 @@ export default function Projects({ onViewChange, onSelectProject }: ProjectsProp
     userRole === 'ADMIN' ||
     userRole?.toLowerCase() === 'admin';
   const canCreateProject =
+    current?.state === 'unlimited' ||
     isAdmin ||
     userRole === 'Project Manager' ||
     userRole === 'PROJECT_MANAGER' ||

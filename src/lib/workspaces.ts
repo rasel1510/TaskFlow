@@ -19,13 +19,13 @@ import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import redisCache from '@/lib/redis';
 import { toCompanyRole } from '@/lib/companyRoles';
+import { isSuperAdmin, normalizeDesignation } from '@/lib/permissions';
 
 export const PERSONAL_TRIAL_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 export type WorkspaceKind = 'company' | 'personal';
-/** company = a team · trial / free / expired = the personal workspace's access */
-export type WorkspaceState = 'company' | 'trial' | 'free' | 'expired';
+export type WorkspaceState = 'company' | 'trial' | 'free' | 'expired' | 'unlimited';
 
 export interface WorkspaceSummary {
   id: string;
@@ -43,23 +43,26 @@ type TeamFields = {
   id: string;
   name: string;
   kind: string;
+  personalOwnerId: string | null;
   trialEndsAt: Date | null;
   freeAccess: string;
 };
 
-const TEAM_SELECT = { id: true, name: true, kind: true, trialEndsAt: true, freeAccess: true } as const;
+type WorkspaceActor = { id: string; email: string; role: string };
+const ACTOR_SELECT = { id: true, email: true, role: true } as const;
+const TEAM_SELECT = { id: true, name: true, kind: true, personalOwnerId: true, trialEndsAt: true, freeAccess: true } as const;
 
 /** Prisma filter for "people in this company" (members, wherever they are working right now). */
 export function inTeam(teamId: string): Prisma.UserWhereInput {
   return { workspaceMemberships: { some: { teamId } } };
 }
 
-const isSuperAdminRole = (role: string | null | undefined) =>
-  (role || '').toLowerCase().replace(/_/g, ' ').trim() === 'super admin';
-
-export function describeWorkspace(team: TeamFields, role = 'Admin'): WorkspaceSummary {
+export function describeWorkspace(team: TeamFields, role = 'Admin', actor?: WorkspaceActor | null): WorkspaceSummary {
   if (team.kind !== 'personal') {
     return { id: team.id, name: team.name, kind: 'company', role, state: 'company', trialEndsAt: null, daysLeft: null, freeAccess: 'none', writable: true };
+  }
+  if (actor && actor.id === team.personalOwnerId && isSuperAdmin(actor)) {
+    return { id: team.id, name: 'Personal', kind: 'personal', role: 'Super Admin', state: 'unlimited', trialEndsAt: null, daysLeft: null, freeAccess: 'none', writable: true };
   }
   const now = Date.now();
   const ends = team.trialEndsAt ? team.trialEndsAt.getTime() : now;
@@ -134,7 +137,7 @@ export async function addMembership(userId: string, teamId: string, role: string
  * Rewrites the "open workspace" mirror on the User row: teamId, role, plan, subscription status.
  */
 export async function switchWorkspace(userId: string, target: string | 'personal'): Promise<WorkspaceSummary | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, pendingTeamPlan: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { ...ACTOR_SELECT, pendingTeamPlan: true } });
   if (!user) return null;
 
   let teamId = target;
@@ -153,7 +156,7 @@ export async function switchWorkspace(userId: string, target: string | 'personal
     data: {
       teamId: team.id,
       // The platform owner keeps their Super Admin role everywhere
-      role: isSuperAdminRole(user.role) ? user.role : personal ? 'Admin' : toCompanyRole(membership.role),
+      role: normalizeDesignation(user.role) === 'Super Admin' ? user.role : personal ? 'Admin' : toCompanyRole(membership.role),
       // In Personal, "plan" is the plan picked for a team still being created; in a company it is the company's plan
       plan: personal ? user.pendingTeamPlan || 'free' : team.plan,
       subscriptionStatus: personal ? 'active' : team.subscriptionStatus,
@@ -161,7 +164,7 @@ export async function switchWorkspace(userId: string, target: string | 'personal
     },
   });
   await clearCaches(userId);
-  return describeWorkspace(team, personal ? 'Admin' : toCompanyRole(membership.role));
+  return describeWorkspace(team, toCompanyRole(membership.role), user);
 }
 
 /** Removes someone from a company; if it was the open workspace, opens another one (or Personal). */
@@ -182,7 +185,7 @@ export async function removeMembership(userId: string, teamId: string): Promise<
 /** Every workspace the person belongs to — Personal first (offered even before it exists). */
 export async function listWorkspaces(userId: string): Promise<{ active: string | null; workspaces: WorkspaceSummary[] }> {
   const [user, memberships] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { teamId: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { ...ACTOR_SELECT, teamId: true } }),
     prisma.teamMembership.findMany({
       where: { userId },
       select: { role: true, team: { select: TEAM_SELECT } },
@@ -190,28 +193,35 @@ export async function listWorkspaces(userId: string): Promise<{ active: string |
       take: 100,
     }),
   ]);
-  const list = memberships.map(m => describeWorkspace(m.team, toCompanyRole(m.role)));
+  const list = memberships.map(m => describeWorkspace(m.team, toCompanyRole(m.role), user));
   const personal = list.filter(w => w.kind === 'personal');
   const companies = list.filter(w => w.kind === 'company').sort((a, b) => a.name.localeCompare(b.name));
   const workspaces = [
     ...(personal.length
       ? personal
-      : [{ id: 'personal', name: 'Personal', kind: 'personal' as const, role: 'Admin', state: 'trial' as const, trialEndsAt: null, daysLeft: PERSONAL_TRIAL_DAYS, freeAccess: 'none', writable: true }]),
+      : [{ ...describeWorkspace({
+          id: 'personal', name: 'Personal', kind: 'personal', personalOwnerId: userId,
+          trialEndsAt: new Date(Date.now() + PERSONAL_TRIAL_DAYS * DAY_MS), freeAccess: 'none',
+        }, 'Admin', user), trialEndsAt: null }]),
     ...companies,
   ];
   return { active: user?.teamId ?? null, workspaces };
 }
 
 /** The open workspace's description (null when the person has none yet). */
-export async function activeWorkspace(teamId: string | null | undefined): Promise<WorkspaceSummary | null> {
+export async function activeWorkspace(teamId: string | null | undefined, actorId?: string): Promise<WorkspaceSummary | null> {
   if (!teamId) return null;
   const team = await prisma.team.findUnique({ where: { id: teamId }, select: TEAM_SELECT });
-  return team ? describeWorkspace(team) : null;
+  if (!team) return null;
+  const actor = team.kind === 'personal' && actorId && team.personalOwnerId === actorId
+    ? await prisma.user.findUnique({ where: { id: actorId }, select: ACTOR_SELECT })
+    : null;
+  return describeWorkspace(team, 'Admin', actor);
 }
 
 /** 403 response when the workspace is a Personal workspace whose trial ended (read-only), else null. */
-export async function readOnlyResponse(teamId: string | null | undefined): Promise<NextResponse | null> {
-  const ws = await activeWorkspace(teamId);
+export async function readOnlyResponse(teamId: string | null | undefined, actorId: string | undefined): Promise<NextResponse | null> {
+  const ws = await activeWorkspace(teamId, actorId);
   if (!ws || ws.writable) return null;
   return NextResponse.json(
     {
@@ -226,12 +236,12 @@ export async function readOnlyResponse(teamId: string | null | undefined): Promi
 }
 
 /** Read-only check for work that lives in a project (uses the project's workspace) or, without one, the open workspace. */
-export async function readOnlyResponseFor(projectId: string | null | undefined, openTeamId: string | null | undefined): Promise<NextResponse | null> {
+export async function readOnlyResponseFor(projectId: string | null | undefined, openTeamId: string | null | undefined, actorId: string | undefined): Promise<NextResponse | null> {
   if (projectId) {
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { teamId: true } });
-    if (project?.teamId) return readOnlyResponse(project.teamId);
+    if (project?.teamId) return readOnlyResponse(project.teamId, actorId);
   }
-  return readOnlyResponse(openTeamId);
+  return readOnlyResponse(openTeamId, actorId);
 }
 
 /** 403 response when the workspace is Personal (only you — invite people by creating a team), else null. */

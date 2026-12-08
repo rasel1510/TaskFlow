@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useTasks, type DBTask } from '@/context/TaskContext';
 import { cn } from '@/lib/utils';
+import type { WorkspaceSummary } from '@/lib/workspaces';
 import { healthColors, priorityColors, statusColors, type ProjectHealth } from '../data/mockData';
 import {
   Card,
@@ -142,6 +143,7 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
     hasPaid: boolean;
     subscriptionStatus: string;
     billingCycle: string;
+    workspace?: WorkspaceSummary | null;
     invoices: Array<{
       id: string;
       invoiceNumber: string;
@@ -329,12 +331,8 @@ export default function Dashboard({ onTaskClick, onViewChange }: DashboardProps)
                 </span>
               )}
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-600/10 dark:bg-blue-500/20 backdrop-blur-md text-blue-700 dark:text-blue-300 border border-blue-500/30 shadow-xs">
-                {(billing as { workspace?: { kind?: string; state?: string } } | null)?.workspace?.kind === 'personal'
-                  ? ((billing as { workspace?: { state?: string } }).workspace?.state === 'free'
-                      ? 'Free'
-                      : (billing as { workspace?: { state?: string } }).workspace?.state === 'expired'
-                        ? 'Trial ended'
-                        : 'Free trial')
+                {billing?.workspace?.kind === 'personal'
+                  ? ({ unlimited: 'Unlimited', free: 'Free', expired: 'Trial ended', trial: 'Free trial', company: 'Free trial' }[billing.workspace.state])
                   : billing?.plan?.toLowerCase() === 'pro'
                     ? 'Pro'
                     : 'Basic'}

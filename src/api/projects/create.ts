@@ -1,10 +1,11 @@
 import prisma from '@/lib/prisma';
 import redisCache from '@/lib/redis';
 import { getOrProvisionUserTeam } from '@/lib/tenant';
-import { readOnlyResponse } from '@/lib/workspaces';
+import { activeWorkspace, readOnlyResponse } from '@/lib/workspaces';
+import { isSuperAdmin } from '@/lib/permissions';
 import type { CreateProjectInput } from '@/lib/validators';
 
-export function canCreateProject(role: string | null | undefined) {
+function canCreateProject(role: string | null | undefined) {
   const normalized = role?.toLowerCase().replace(/_/g, ' ');
   return normalized === 'admin' || normalized === 'project manager';
 }
@@ -28,18 +29,19 @@ export async function createOwnedProject(
   const name = input.name.trim();
   if (!name) return failure(400, 'BAD_REQUEST', 'Project name is required.');
 
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, teamId: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, role: true, teamId: true } });
   if (!user) return failure(401, 'UNAUTHORIZED', 'Please sign in to create a project.');
-  if (!canCreateProject(user.role)) {
-    return failure(403, 'FORBIDDEN', 'Only Admins and Project Managers can create projects.');
-  }
+  const canCreate = canCreateProject(user.role);
+  const denied = () => failure(403, 'FORBIDDEN', 'Only Admins and Project Managers can create projects.');
+  if (!canCreate && !isSuperAdmin(user)) return denied();
   if (expectedWorkspaceId !== undefined && expectedWorkspaceId !== user.teamId) {
     return failure(409, 'WORKSPACE_CHANGED', 'Your workspace changed. Open FlowAi in the active workspace and try again.');
   }
 
   const teamId = user.teamId ?? (await getOrProvisionUserTeam(userId))?.teamId;
   if (!teamId) return failure(503, 'WORKSPACE_UNAVAILABLE', 'Couldn’t open your workspace. Please try again.');
-  const readOnly = await readOnlyResponse(teamId);
+  if (!canCreate && (await activeWorkspace(teamId, userId))?.state !== 'unlimited') return denied();
+  const readOnly = canCreate ? await readOnlyResponse(teamId, userId) : null;
   if (readOnly) {
     const { error } = await readOnly.json();
     return failure(readOnly.status, error.code, error.message);

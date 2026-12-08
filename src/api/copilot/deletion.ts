@@ -49,7 +49,7 @@ function taskScope(scope: Scope): Prisma.TaskWhereInput {
 }
 
 export async function prepareDeletion(kind: Kind, reference: string, scope: Scope) {
-  if (kind === 'project' && await readOnlyResponse(scope.workspaceId)) return { reply: 'This workspace is read-only.' };
+  if (kind === 'project' && await readOnlyResponse(scope.workspaceId, scope.userId)) return { reply: 'This workspace is read-only.' };
   const matches = kind === 'project'
     ? (await prisma.project.findMany({
       where: { ownerId: scope.userId, teamId: scope.workspaceId, OR: [{ id: reference }, { name: { equals: reference, mode: 'insensitive' } }] },
@@ -115,7 +115,7 @@ async function removeTask(tx: Prisma.TransactionClient, ticket: Ticket) {
 export async function confirmDeletion(token: string, scope: Scope) {
   const ticket = readDeletionTicket(token, scope);
   if (!ticket) return { reply: expired };
-  if (await readOnlyResponse(scope.workspaceId)) return { reply: 'This workspace is read-only.' };
+  if (await readOnlyResponse(scope.workspaceId, scope.userId)) return { reply: 'This workspace is read-only.' };
 
   const result = await prisma.$transaction(async tx => {
     const owner = await tx.user.findUnique({ where: { id: scope.userId }, select: { teamId: true } });

@@ -3,7 +3,7 @@
 /**
  * Slim banner at the top of the app in a Personal workspace: trial days left (or "trial ended,
  * read-only"), the free-use request status, and the two ways forward — request free use or
- * create a team. Hidden once free use is approved and in companies.
+ * create a team.
  */
 
 import { useState } from 'react';
@@ -15,7 +15,7 @@ export default function PersonalPlanBanner() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!current || current.kind !== 'personal' || current.state === 'free') return null;
+  if (current?.state !== 'trial' && current?.state !== 'expired') return null;
 
   const requested = current.freeAccess === 'requested';
   const declined = current.freeAccess === 'declined';

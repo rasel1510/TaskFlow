@@ -6,13 +6,14 @@ const mocks = vi.hoisted(() => ({
   user: vi.fn(),
   create: vi.fn(),
   readOnly: vi.fn(),
+  workspace: vi.fn(),
   invalidate: vi.fn(),
 }));
 vi.mock('@/lib/prisma', () => ({ default: {
   user: { findUnique: mocks.user },
   project: { create: mocks.create },
 } }));
-vi.mock('@/lib/workspaces', () => ({ readOnlyResponse: mocks.readOnly }));
+vi.mock('@/lib/workspaces', () => ({ readOnlyResponse: mocks.readOnly, activeWorkspace: mocks.workspace }));
 vi.mock('@/lib/tenant', () => ({ getOrProvisionUserTeam: vi.fn() }));
 vi.mock('@/lib/redis', () => ({ default: { delPattern: mocks.invalidate } }));
 vi.mock('@/lib/mcp/tools', () => ({ MCP_TOOL_DEFINITIONS: [], executeMcpTool: vi.fn() }));
@@ -26,6 +27,17 @@ afterEach(() => {
 });
 
 describe('FlowAi project creation', () => {
+  it('lets a Super Admin create projects in their own unlimited personal workspace', async () => {
+    mocks.user.mockResolvedValue({ role: 'Super Admin', teamId: 'active-workspace' });
+    mocks.workspace.mockResolvedValueOnce({ state: 'unlimited' }).mockResolvedValueOnce({ state: 'company' });
+    mocks.create.mockResolvedValue({ id: 'personal-project', name: 'Personal project', dueDate: null });
+
+    expect((await createProjectForFlowAi({ name: 'Personal project' }, context)).isError).toBeUndefined();
+    expect((await createProjectForFlowAi({ name: 'Company project' }, context)).isError).toBe(true);
+    expect(mocks.workspace).toHaveBeenCalledWith('active-workspace', 'owner');
+    expect(mocks.create).toHaveBeenCalledOnce();
+  });
+
   it('creates a name-only project in the active workspace with the signed-in user as owner', async () => {
     mocks.user.mockResolvedValue({ role: 'Project Manager', teamId: 'active-workspace' });
     mocks.create.mockResolvedValue({ id: 'project-1', name: 'CRM launch', dueDate: null });
@@ -66,7 +78,7 @@ describe('FlowAi project creation', () => {
     }));
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(activity).toHaveBeenCalledWith({
-      type: 'tool', step: { id: 0, label: 'Create project', status: 'success', changedTasks: false, changedProjects: true },
+      type: 'tool', step: { id: 0, label: 'Create project', kind: 'action', status: 'success', changedTasks: false, changedProjects: true },
     });
     expect(result.reply).toBe('Created project "CRM launch" due 2026-12-31.');
   });

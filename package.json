@@ -52,6 +52,7 @@
     "ioredis": "^6.0.0",
     "lenis": "^1.3.27",
     "lucide-react": "^1.16.0",
+    "motion": "^15.0.2",
     "next": "^15.5.29",
     "next-auth": "^5.0.0-beta.32",
     "nodemailer": "^10.6.2",
