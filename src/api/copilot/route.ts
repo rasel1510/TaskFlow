@@ -15,17 +15,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runFlowSyncAgent } from '@/lib/mcp/agent';
 import { auth } from '@/auth';
 import { overLimit, HOUR } from '@/lib/abuseGuard';
+import { COPILOT_HISTORY_LIMIT, COPILOT_MESSAGE_LIMIT, COPILOT_STREAM_TYPE, parseDeletionReply, type CopilotEvent, type CopilotStep } from '@/lib/copilot-activity';
+import { beginCopilotTurn, copilotError, finishCopilotTurn, firstName, getCopilotProfile } from './history';
+import { confirmDeletion, prepareDeletion } from './deletion';
+import { handleCopilotPreferences, loadCopilotPreferences, parseCopilotCommand } from './personalization';
 
 // Limits that keep AI costs bounded
-const MAX_MESSAGES = 30;
-const MAX_MESSAGE_CHARS = 4000;
 const MAX_REQUESTS_PER_HOUR = 60;
+const AGENT_ERROR = 'FlowAi couldn’t answer right now. Please try again.';
 
 export async function POST(request: NextRequest) {
   try {
     let body: {
       messages?: Array<{ role: 'user' | 'assistant'; content: string }>;
       currentProjectId?: string | null;
+      saveHistory?: boolean;
+      conversationId?: string;
+      deletionToken?: string;
     };
 
     try {
@@ -37,7 +43,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { messages, currentProjectId } = body;
+    const { messages, currentProjectId, conversationId, saveHistory, deletionToken } = body;
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json(
@@ -66,8 +72,8 @@ export async function POST(request: NextRequest) {
     // Bounded conversation size and per-person hourly limit (stops runaway AI spend)
     const trimmed = messages
       .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-      .slice(-MAX_MESSAGES)
-      .map(m => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
+      .slice(-COPILOT_HISTORY_LIMIT)
+      .map(m => ({ role: m.role, content: m.content.slice(0, COPILOT_MESSAGE_LIMIT) }));
     if (trimmed.length === 0) {
       return NextResponse.json({ success: false, message: 'Messages array is required and cannot be empty.', status: 400 }, { status: 400 });
     }
@@ -78,16 +84,129 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await runFlowSyncAgent(
-      trimmed,
-      {
-        userId: sessionUserId,
-        userEmail: sessionUserEmail,
-      },
-      {
-        currentProjectId: currentProjectId || null,
+    const streaming = request.headers.get('accept')?.includes(COPILOT_STREAM_TYPE);
+    const persist = saveHistory === true && streaming;
+    const profile = persist ? await getCopilotProfile(sessionUserId) : null;
+    if (persist && !profile) return copilotError('Please sign in to use FlowAi.', 401);
+    const prompt = trimmed.at(-1);
+    const deletionReply = prompt?.role === 'user' ? parseDeletionReply(prompt.content) : null;
+    if (persist && (prompt?.role !== 'user' || !prompt.content.trim() ||
+        (conversationId !== undefined && (typeof conversationId !== 'string' || !/^[a-z0-9]{1,64}$/i.test(conversationId))))) {
+      return copilotError('A message and a valid conversation are required.', 400);
+    }
+    if (deletionToken !== undefined && (!persist || !conversationId || typeof deletionToken !== 'string' ||
+        !deletionToken || deletionToken.length > 2100 || !deletionReply)) {
+      return copilotError('Confirm the deletion in the same FlowAi conversation.', 400);
+    }
+
+    const context = { userId: sessionUserId, userEmail: sessionUserEmail, expectedWorkspaceId: profile?.teamId };
+    const options = { currentProjectId: currentProjectId || null, preferredName: profile ? firstName(profile.name) : undefined };
+    let savedTurn: Awaited<ReturnType<typeof beginCopilotTurn>> | undefined;
+    if (profile && prompt) {
+      try {
+        savedTurn = await beginCopilotTurn(sessionUserId, profile.teamId, conversationId, prompt.content.trim());
+      } catch (error) {
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
+          return copilotError('This conversation is unavailable in your workspace.', 404);
+        }
+        throw error;
       }
-    );
+    }
+
+    if (streaming) {
+      const turn = savedTurn;
+      const history = turn && prompt ? [
+        ...turn.turns.filter(item => item.id !== turn.turnId).flatMap(turn => [
+          { role: 'user' as const, content: turn.prompt },
+          ...(turn.reply && !turn.error ? [{ role: 'assistant' as const, content: turn.reply.slice(0, COPILOT_MESSAGE_LIMIT) }] : []),
+        ]).slice(1 - COPILOT_HISTORY_LIMIT),
+        { role: 'user' as const, content: prompt.content },
+      ] : trimmed;
+      const encoder = new TextEncoder();
+      const cancelled = new AbortController();
+      const signal = AbortSignal.any([request.signal, cancelled.signal]);
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const emit = (event: CopilotEvent) => {
+            if (!signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
+          };
+          const steps: CopilotStep[] = [];
+
+          try {
+            if (savedTurn) emit({ type: 'conversation', data: { ...savedTurn.summary, updatedAt: savedTurn.summary.updatedAt.toISOString() } });
+            const command = turn && prompt ? parseCopilotCommand(prompt.content) : null;
+            const scope = turn && profile ? { userId: sessionUserId, workspaceId: profile.teamId, conversationId: turn.summary.id } : null;
+            if (turn && scope && (command || deletionToken || deletionReply?.explicit)) {
+              signal.throwIfAborted();
+              const searchStep = !deletionToken && command?.type === 'delete' && command.reference
+                ? { id: 0, label: command.kind === 'project' ? 'Searching for the project' : 'Searching for the task' }
+                : null;
+              if (searchStep) {
+                steps[0] = { ...searchStep, status: 'running' };
+                emit({ type: 'tool', step: steps[0] });
+              } else if (deletionToken && deletionReply?.action === 'confirm') {
+                emit({ type: 'phase', label: 'Checking deletion permission' });
+              }
+              const outcome = deletionReply
+                ? deletionToken
+                  ? deletionReply.action === 'confirm' ? await confirmDeletion(deletionToken, scope) : { reply: 'Deletion canceled.' }
+                  : { reply: 'There’s no deletion awaiting confirmation in this chat. Ask me to delete the item again to review it.' }
+                : command?.type === 'delete' ? command.reference
+                  ? await prepareDeletion(command.kind, command.reference, scope)
+                  : { reply: 'Which item should I delete? Include its exact name, task number, or ID.' }
+                : { reply: await handleCopilotPreferences(command!, scope) };
+              if (searchStep) {
+                steps[0] = { id: searchStep.id, label: 'Workspace search', status: 'success' };
+                emit({ type: 'tool', step: steps[0] });
+              }
+              if ('deleted' in outcome && outcome.deleted) emit({ type: 'deleted', data: outcome.deleted });
+              await finishCopilotTurn(turn.turnId, outcome.reply, false, steps, []);
+              if ('confirmation' in outcome && outcome.confirmation) emit({ type: 'confirmDeletion', data: outcome.confirmation });
+              emit({ type: 'result', data: { reply: outcome.reply, createdTasks: [] } });
+              return;
+            }
+            const preferences = scope ? await loadCopilotPreferences(scope).catch(() => undefined) : undefined;
+            const result = await runFlowSyncAgent(history, context, {
+              ...options,
+              preferences,
+              signal,
+              onActivity: event => {
+                if (savedTurn && event.type === 'tool') steps[event.step.id] = event.step;
+                emit(event);
+              },
+            });
+            const { createdTasks } = result;
+            const reply = result.reply || (savedTurn ? 'FlowAi finished without a written response.' : '');
+            if (savedTurn) await finishCopilotTurn(savedTurn.turnId, reply, false, steps, createdTasks);
+            emit({ type: 'result', data: { reply, createdTasks } });
+          } catch (error) {
+            if (savedTurn) {
+              const message = signal.aborted ? 'The response was interrupted.' : AGENT_ERROR;
+              await finishCopilotTurn(savedTurn.turnId, message, true,
+                steps.map(step => step.status === 'running' ? { ...step, status: 'error' } : step), []).catch(() => {});
+            }
+            if (!signal.aborted) {
+              console.error('Copilot Agent error:', error);
+              emit({ type: 'error', message: AGENT_ERROR });
+            }
+          } finally {
+            if (!cancelled.signal.aborted) controller.close();
+          }
+        },
+        cancel(reason) {
+          cancelled.abort(reason);
+        },
+      });
+
+      return new Response(stream, {
+        headers: {
+          'Content-Type': `${COPILOT_STREAM_TYPE}; charset=utf-8`,
+          'Cache-Control': 'no-store, no-transform',
+        },
+      });
+    }
+
+    const result = await runFlowSyncAgent(trimmed, context, options);
 
     return NextResponse.json({
       success: true,
@@ -98,7 +217,7 @@ export async function POST(request: NextRequest) {
     // Details stay in the server log; the person sees a plain message
     console.error('Copilot Agent error:', error);
     return NextResponse.json(
-      { success: false, message: 'FlowAi couldn’t answer right now. Please try again.', status: 500 },
+      { success: false, message: AGENT_ERROR, status: 500 },
       { status: 500 }
     );
   }

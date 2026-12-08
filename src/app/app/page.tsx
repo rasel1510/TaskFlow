@@ -456,10 +456,16 @@ function AppContent() {
 
         {/* FlowSync Copilot Drawer (Autonomous Agent & MCP Engine) */}
         <CopilotDrawer
+          key={session?.user?.id + ':' + ((session?.user as { teamId?: string } | undefined)?.teamId ?? '')}
+          accountId={session?.user?.id ?? ''}
           isOpen={isCopilotOpen}
           onClose={() => setIsCopilotOpen(false)}
           currentProjectId={selectedProjectId}
           onSelectTask={id => handleSelectTask(id)}
+          onDeleted={({ kind, id }) => {
+            if (kind === 'project' && selectedProjectId === id) navigateTo('projects');
+            if (kind === 'task' && selectedTask === id) handleSelectTask(null);
+          }}
         />
 
         {/* Floating Draggable FlowAi Trigger Button */}
